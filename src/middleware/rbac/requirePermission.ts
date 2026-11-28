@@ -4,6 +4,7 @@ import path from "path";
 import prisma from "../../core/models/base.model";
 import AccessService from "../../modules/rbac/Access/service/access.service";
 import logger from "../../core/logger/logger";
+import { requiresExplicitGrant } from "./explicitFeatures";
 
 /**
  * Server-side permission enforcement.
@@ -65,6 +66,8 @@ function ancestorsOf(f: string): string[] {
 function holds(set: Set<string>, f: string): boolean {
   if (!f || f.startsWith("(")) return false;
   if (set.has(f)) return true;
+  // Explicit-only features (e.g. attendance.update.direct.*) are never implied by an ancestor wildcard.
+  if (requiresExplicitGrant(f)) return false;
   for (const a of ancestorsOf(f)) if (set.has(a)) return true;
   return false;
 }

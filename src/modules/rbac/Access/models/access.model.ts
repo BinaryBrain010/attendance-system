@@ -1,6 +1,7 @@
 import { AppFeature } from "@prisma/client";
 import { createFeaturePermission } from "../types/access";
 import { prisma } from "../../../../core/database/prisma.client";
+import { requiresExplicitGrant } from "../../../../middleware/rbac/explicitFeatures";
 
 /**
  * Parent-feature rule (same as requirePermission.ts): holding a parent wildcard grants every
@@ -291,6 +292,8 @@ const accessModel = prisma.$extends({
             // middleware uses, so controller-level checks stay consistent, e.g. "attendance.*" grants
             // "attendance.read.*").
             if (allowedFeatures.includes(featureId)) return true;
+            // Explicit-only features are never implied by an ancestor wildcard (see explicitFeatures.ts).
+            if (requiresExplicitGrant(featureId)) return false;
             for (const anc of featureAncestors(featureId)) if (allowedFeatures.includes(anc)) return true;
             return false;
           } else {

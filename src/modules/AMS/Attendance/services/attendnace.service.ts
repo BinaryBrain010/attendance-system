@@ -184,7 +184,17 @@ return await attendanceModel.attendance.markFaceAttendance(image);
       };
 
       const request: any = await attendanceRequestModel.attendanceRequest.gpCreate(attendanceRequestData);
-      
+      const createdReq: any = Array.isArray(request) ? request[0] : request;
+
+      // Notify the approvers (holders of attendance.request.approve.* — HR / Admin) that a new
+      // attendance-correction request is waiting. Best-effort; never blocks the request creation.
+      try {
+        const { notify, usersWithFeature } = await import("../../../Work/shared/workHelpers");
+        const approvers = (await usersWithFeature("attendance.request.approve.*")).filter((u) => u !== userId);
+        await notify(approvers, "ATTENDANCE_REQUEST", "New attendance change request",
+          "An attendance correction is waiting for your approval.", "AttendanceRequest", createdReq?.id || "");
+      } catch { /* best-effort */ }
+
       return {
         success: false,
         requiresApproval: true,

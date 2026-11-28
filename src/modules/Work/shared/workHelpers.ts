@@ -19,6 +19,8 @@ export type NotifType =
   | "VISITOR" | "VISITOR_ATTENDED" | "VISITOR_RESPONSE"
   // AMS: a leave / attendance-correction request the employee filed was approved or rejected.
   | "LEAVE_DECISION" | "ATTENDANCE_DECISION"
+  // AMS: a new attendance-correction request was submitted (sent to approvers: HR/Admin).
+  | "ATTENDANCE_REQUEST"
   // HR: an employee's probation is ending soon / today (sent to HR managers).
   | "PROBATION_DUE"
   // Face capture: the employee sent their photos (to whoever created the link).
@@ -38,6 +40,35 @@ export async function userIdsForEmployees(employeeIds: string[]): Promise<string
   if (!employeeIds.length) return [];
   const users = await prisma.user.findMany({ where: { employeeId: { in: employeeIds }, isDeleted: null }, select: { id: true } });
   return users.map((u) => u.id);
+}
+
+/**
+ * User ids who hold a feature EXACTLY (for notifying approvers). Resolves across the four grant paths:
+ * a direct User grant, a Role the user holds, a Group the user is in, and a Role attached to such a
+ * Group. Best-effort — matches the exact feature string (not ancestor wildcards), which is what the
+ * explicit-only approve permission is granted as. Returns [] on any error.
+ */
+export async function usersWithFeature(feature: string): Promise<string[]> {
+  try {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      WITH holders AS (
+        SELECT "parentType", "parentId" FROM "FeaturePermission"
+        WHERE "isDeleted" IS NULL AND permissions->'allowedFeatures' ? ${feature}
+      )
+      SELECT DISTINCT u.id FROM "User" u
+      WHERE u."isDeleted" IS NULL AND (
+        EXISTS (SELECT 1 FROM holders h WHERE h."parentType" = 'User'  AND h."parentId" = u.id)
+        OR EXISTS (SELECT 1 FROM "UserRole" ur JOIN holders h ON h."parentType" = 'Role' AND h."parentId" = ur."roleId"
+                   WHERE ur."userId" = u.id AND ur."isDeleted" IS NULL)
+        OR EXISTS (SELECT 1 FROM "UserGroup" ug JOIN holders h ON h."parentType" = 'Group' AND h."parentId" = ug."groupId"
+                   WHERE ug."userId" = u.id AND ug."isDeleted" IS NULL)
+        OR EXISTS (SELECT 1 FROM "UserGroup" ug
+                   JOIN "GroupRole" gr ON gr."groupId" = ug."groupId" AND gr."isDeleted" IS NULL
+                   JOIN holders h ON h."parentType" = 'Role' AND h."parentId" = gr."roleId"
+                   WHERE ug."userId" = u.id AND ug."isDeleted" IS NULL)
+      )`;
+    return rows.map((r) => r.id);
+  } catch { return []; }
 }
 
 function startOfDay(d: Date) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
