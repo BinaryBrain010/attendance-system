@@ -78,7 +78,7 @@ export const schemas = {
       channel: Channel.optional(), stage: LeadStage.optional(), priority: LeadPriority.optional(),
       estimatedValue: money.optional(), productId: idStr.optional(), productIds: z.array(idStr).max(100).optional(), requirement: longStr.optional(),
       agentId: idStr.nullable().optional(), dateReceived: dt.optional(), lastContactAt: dt.optional(),
-      nextFollowUpAt: dt.optional(), visitorId: idStr.optional(), company: Company.optional(), leadNo: shortStr(64).optional(),
+      nextFollowUpAt: dt.optional(), visitorId: idStr.optional(), leadNo: shortStr(64).optional(),
       mentions: mentions.optional(),
     }),
     update: z.object({
@@ -86,7 +86,7 @@ export const schemas = {
       area: shortStr(160).optional(), address: shortStr(500).optional(), notes: longStr.optional(), outlet: shortStr(120).optional(),
       channel: Channel.optional(), priority: LeadPriority.optional(), estimatedValue: money.optional(),
       productId: idStr.optional(), productIds: z.array(idStr).max(100).optional(), requirement: longStr.optional(), agentId: idStr.nullable().optional(),
-      lastContactAt: dt.optional(), nextFollowUpAt: dt.optional(), company: Company.optional(),
+      lastContactAt: dt.optional(), nextFollowUpAt: dt.optional(),
       mentions: mentions.optional(),
     }), // NOTE: no `stage` — stage changes go through /transition only
     // Part B: a stage change carries its activity (type + required outcome). quotationId links/validates
@@ -128,7 +128,7 @@ export const schemas = {
     create: z.object({
       customerName: name, phone: shortStr(40).optional(), leadId: idStr.optional(), quotationNo: shortStr(64).optional(),
       tier: PriceTier.optional(), discount: money.optional(), validUntil: dt.optional(),
-      agentId: idStr.nullable().optional(), outlet: shortStr(120).optional(), company: Company.optional(),
+      agentId: idStr.nullable().optional(), outlet: shortStr(120).optional(),
       items: items(lineItem).optional(),
     }),
     update: z.object({
@@ -146,7 +146,7 @@ export const schemas = {
       channel: Channel.optional(), externalOrderNo: shortStr(64).optional(), courier: shortStr(64).optional(),
       trackingNo: shortStr(80).optional(), paymentType: PaymentType.optional(), amountReceived: money.optional(),
       dispatchedAt: dt.optional(), deliveredAt: dt.optional(), discount: money.optional(),
-      agentId: idStr.nullable().optional(), company: Company.optional(), items: items(lineItem).optional(),
+      agentId: idStr.nullable().optional(), items: items(lineItem).optional(),
       tier: PriceTier.optional(), // transient: prices product-linked lines, not stored on the order
     }),
     update: z.object({
@@ -165,7 +165,7 @@ export const schemas = {
     create: z.object({
       customerName: name, reason: longStr.min(1), orderId: idStr.optional(), phone: shortStr(40).optional(),
       city: shortStr(120).optional(), courier: shortStr(64).optional(), trackingNo: shortStr(80).optional(),
-      reportedAt: dt.optional(), agentId: idStr.nullable().optional(), company: Company.optional(),
+      reportedAt: dt.optional(), agentId: idStr.nullable().optional(),
       items: items(returnLineItem).optional(),
     }),
     update: z.object({
@@ -180,12 +180,12 @@ export const schemas = {
     create: z.object({
       agentCode: shortStr(40).min(1), employeeId: idStr, userId: idStr.nullable().optional(), outlet: shortStr(120).optional(),
       teamLeadId: idStr.nullable().optional(), scope: AgentScope.optional(), monthlyTarget: money.optional(),
-      commissionPct: pct.optional(), company: Company.optional(), isActive: bool.optional(),
+      commissionPct: pct.optional(), isActive: bool.optional(),
     }),
     update: z.object({
       id: idStr, agentCode: shortStr(40).optional(), userId: idStr.nullable().optional(), outlet: shortStr(120).optional(),
       teamLeadId: idStr.nullable().optional(), scope: AgentScope.optional(), monthlyTarget: money.optional(),
-      commissionPct: pct.optional(), company: Company.optional(), isActive: bool.optional(),
+      commissionPct: pct.optional(), isActive: bool.optional(),
     }),
   },
 

@@ -1,5 +1,6 @@
 import prisma from "../../../../core/models/base.model";
 import { resolveScope, assertRowInScope } from "../../shared/scope";
+import { requireCompany } from "../../shared/company";
 import { notify } from "../../../Work/shared/workHelpers";
 import { NotFoundError, ValidationError, ForbiddenError } from "../../../../core/errors/app.error";
 
@@ -121,13 +122,15 @@ class LeadReviewService {
 
   /** The owner's "From review" items: OPEN flags sent to their My Day, soonest due first. */
   async myDay(userId: string) {
-    const rows = await prisma.leadReview.findMany({
+    const all = await prisma.leadReview.findMany({
       where: { ownerId: userId, sentToMyDay: true, status: "OPEN", isDeleted: null },
       orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
     });
-    const leadIds = Array.from(new Set(rows.map((r) => r.leadId)));
-    const leads = leadIds.length ? await prisma.lead.findMany({ where: { id: { in: leadIds } }, select: { id: true, customerName: true, stage: true } }) : [];
+    // Sub-row isolation: only reviews whose parent lead is in the SELECTED company.
+    const leadIds = Array.from(new Set(all.map((r) => r.leadId)));
+    const leads = leadIds.length ? await prisma.lead.findMany({ where: { id: { in: leadIds }, company: requireCompany() as any }, select: { id: true, customerName: true, stage: true } }) : [];
     const leadMap = Object.fromEntries(leads.map((l) => [l.id, l]));
+    const rows = all.filter((r) => leadMap[r.leadId]);
     const names = await resolveUserNames(rows.map((r) => r.reviewerId));
     return rows.map((r) => ({
       id: r.id, leadId: r.leadId, lead: leadMap[r.leadId] || null, colour: r.colour,

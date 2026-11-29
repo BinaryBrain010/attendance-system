@@ -1,6 +1,7 @@
 import prisma from "../../../../core/models/base.model";
 import { resolveScope, assertRowInScope, resolveAssignment, rowInScope, ScopeResult } from "../../shared/scope";
 import { getFeatureSet, holds, isGod } from "../../shared/access";
+import { companyCode } from "../../shared/company";
 import { notify } from "../../../Work/shared/workHelpers";
 import { logActivity } from "../../../ActivityLog/helper/activityLog.helper";
 import { notifyMentions } from "../../shared/mentions";
@@ -66,7 +67,7 @@ function flattenChanges(changes: any): Array<{ field: string; before: any; after
 
 function filterWhere(f: LeadFilters = {}): Record<string, any> {
   const w: Record<string, any> = {};
-  if (f.company) w.company = f.company;
+  // company is NEVER taken from the body — the resolved company comes from scope.where (company.ts).
   if (f.outlet) w.outlet = f.outlet;
   if (f.city) w.city = { contains: f.city, mode: "insensitive" };
   if (f.stage) w.stage = f.stage;
@@ -133,13 +134,16 @@ export function withComputed(l: any) {
   };
 }
 
-/** Next human-readable lead code LD-0001 (mirrors nextQuotationNo). leadNo is @unique; a create races
- *  only under heavy concurrent lead creation, which the unique constraint would reject — rare enough. */
-async function nextLeadNo(): Promise<string> {
-  const rows = await prisma.lead.findMany({ where: { leadNo: { startsWith: "LD-" } }, select: { leadNo: true } });
+/** Next human-readable lead code per company: "<CODE>-LD-0001" (e.g. OK-LD-0001, SM-LD-0001). Scans
+ *  only this company's leads and continues from its highest trailing number, so each company has its
+ *  own sequence and Okasha's existing LD-#### codes stay valid (and keep the count climbing). */
+async function nextLeadNo(company: string): Promise<string> {
+  const code = await companyCode(company);
+  const rows = await prisma.lead.findMany({ where: { company: company as any, leadNo: { not: null } }, select: { leadNo: true } });
   let max = 0;
-  for (const r of rows) { const m = (r.leadNo || "").match(/(\d+)/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
-  return `LD-${String(max + 1).padStart(4, "0")}`;
+  // Only real lead codes: legacy "LD-0001" and new "OK-LD-0001" (ignore any non-code value).
+  for (const r of rows) { const m = (r.leadNo || "").match(/(?:^|-)LD-(\d+)$/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
+  return `${code}-LD-${String(max + 1).padStart(4, "0")}`;
 }
 
 // List include: the lead's interest products (names). Lead scalars (leadNo, whatsapp, …) come anyway.
@@ -277,7 +281,8 @@ class LeadService {
 
   async getById(userId: string, id: string) {
     const scope = await resolveScope(userId, "lead");
-    const lead = await prisma.lead.findUnique({ where: { id }, include: LIST_INCLUDE });
+    // Company isolation: a lead outside the selected company is simply not found here.
+    const lead = await prisma.lead.findFirst({ where: { id, company: scope.company as any }, include: LIST_INCLUDE });
     if (!lead || lead.isDeleted) return null;
     await this.assertLeadReadable(userId, scope, lead);
     const row = withComputed(lead);
@@ -296,8 +301,9 @@ class LeadService {
   async create(userId: string, data: any) {
     const mentionIds: string[] | undefined = data.mentions; delete data.mentions; // not a Lead column
     const productIds: string[] | undefined = data.productIds; delete data.productIds; // -> LeadProduct rows
-    if (!data.leadNo) data.leadNo = await nextLeadNo();
     const scope = await resolveScope(userId, "lead");
+    data.company = scope.company;                       // server-authoritative; body company is ignored
+    if (!data.leadNo) data.leadNo = await nextLeadNo(scope.company);
     const canAssign = await this.canAssign(userId);
     let unassigned = false;
     if (canAssign) {
@@ -367,6 +373,7 @@ class LeadService {
       else delete data.agentId;
     }
     if (Object.prototype.hasOwnProperty.call(data, "stage")) delete data.stage; // stage only via /transition
+    if (Object.prototype.hasOwnProperty.call(data, "company")) delete data.company; // a lead never changes company
     if (Object.prototype.hasOwnProperty.call(data, "phone")) data.phoneNormalized = normalizePhone(data.phone);
     // Detect a genuine reassignment (after the canAssign resolution) so we can notify the new agent.
     const reassignedTo = (Object.prototype.hasOwnProperty.call(data, "agentId") && data.agentId && data.agentId !== existing.agentId) ? data.agentId : null;

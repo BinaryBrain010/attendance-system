@@ -1,4 +1,6 @@
 import prisma from "../../../../core/models/base.model";
+import { requireCompany } from "../../shared/company";
+import { ForbiddenError } from "../../../../core/errors/app.error";
 
 const include = {
   employee: { select: { id: true, name: true, surname: true, code: true, company: true } },
@@ -7,20 +9,27 @@ const include = {
   user: { select: { id: true, username: true } },
 };
 
+// Every agent query is scoped to the selected company (agents belong to one company each).
 class SalesAgentService {
   getAll() {
-    return prisma.salesAgent.findMany({ where: { isDeleted: null }, include, orderBy: { agentCode: "asc" } });
+    return prisma.salesAgent.findMany({ where: { isDeleted: null, company: requireCompany() as any }, include, orderBy: { agentCode: "asc" } });
   }
   async get(page = 1, pageSize = 10) {
+    const where = { isDeleted: null, company: requireCompany() as any };
     const skip = (page - 1) * pageSize;
     const [data, totalSize] = await Promise.all([
-      prisma.salesAgent.findMany({ where: { isDeleted: null }, include, skip, take: pageSize, orderBy: { agentCode: "asc" } }),
-      prisma.salesAgent.count({ where: { isDeleted: null } }),
+      prisma.salesAgent.findMany({ where, include, skip, take: pageSize, orderBy: { agentCode: "asc" } }),
+      prisma.salesAgent.count({ where }),
     ]);
     return { data, totalSize };
   }
   getById(id: string) {
-    return prisma.salesAgent.findUnique({ where: { id }, include: { ...include, members: { where: { isDeleted: null }, select: { id: true, agentCode: true, employee: { select: { name: true, surname: true } } } } } });
+    return prisma.salesAgent.findFirst({ where: { id, company: requireCompany() as any }, include: { ...include, members: { where: { isDeleted: null }, select: { id: true, agentCode: true, employee: { select: { name: true, surname: true } } } } } });
+  }
+  /** Throw 403 unless the agent exists in the selected company. */
+  private async assertAgentCompany(id: string): Promise<void> {
+    const a = await prisma.salesAgent.findFirst({ where: { id, company: requireCompany() as any }, select: { id: true } });
+    if (!a) throw new ForbiddenError("Agent is outside the selected company");
   }
   /**
    * Aggregate stats for the agent detail page. Sales rows carry a loose `agentId` column (no Prisma
@@ -79,31 +88,42 @@ class SalesAgentService {
     return { data: rows.map((r) => ({ ...r, leadName: nameOf.get(r.leadId) || null })), totalSize };
   }
   me(userId: string) {
-    return prisma.salesAgent.findFirst({ where: { userId, isDeleted: null }, include });
+    // The caller's agent IN the selected company (they may be an agent in several).
+    return prisma.salesAgent.findFirst({ where: { userId, company: requireCompany() as any, isDeleted: null }, include });
   }
   total() {
-    return prisma.salesAgent.gpCount();
+    return prisma.salesAgent.count({ where: { isDeleted: null, company: requireCompany() as any } });
   }
-  /** Resolve the linked User from the employeeId (employee create auto-creates a user). */
+  /** Create an agent in the SELECTED company (the agent-form's company picker drives X-Company-Id).
+   *  Resolves the linked User from the employeeId (employee create auto-creates a user). */
   async create(data: any) {
+    const company = requireCompany();
     let { userId } = data;
     if (!userId && data.employeeId) {
       const user = await prisma.user.findFirst({ where: { employeeId: data.employeeId, isDeleted: null }, select: { id: true } });
       userId = user?.id ?? null;
     }
-    return prisma.salesAgent.gpCreate({ ...data, userId });
+    return prisma.salesAgent.gpCreate({ ...data, userId, company });
   }
-  update(id: string, data: any) {
+  async update(id: string, data: any) {
+    await this.assertAgentCompany(id);
+    if (Object.prototype.hasOwnProperty.call(data, "company")) delete data.company; // an agent never changes company
     return prisma.salesAgent.gpUpdate(id, data);
   }
-  remove(id: string) {
+  async remove(id: string) {
+    await this.assertAgentCompany(id);
     return prisma.salesAgent.gpSoftDelete(id);
   }
-  restore(id: string) {
+  async restore(id: string) {
+    await this.assertAgentCompany(id);
     return prisma.salesAgent.gpRestore(id);
   }
   search(term: string, page = 1, pageSize = 10) {
-    return prisma.salesAgent.gpSearch(term, ["agentCode", "outlet"], page, pageSize);
+    const t = String(term || "").trim();
+    const where: any = { isDeleted: null, company: requireCompany() as any };
+    if (t) where.OR = [{ agentCode: { contains: t, mode: "insensitive" } }, { outlet: { contains: t, mode: "insensitive" } }];
+    const skip = (Math.max(1, page) - 1) * pageSize;
+    return prisma.salesAgent.findMany({ where, include, skip, take: pageSize, orderBy: { agentCode: "asc" } });
   }
 }
 

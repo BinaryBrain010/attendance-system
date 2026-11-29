@@ -88,6 +88,9 @@ const OVERRIDE: Record<string, { feature: string; kind: string; access: string; 
   "POST /faceCapture/deletePhotos": { feature: "faceCapture.delete.*", kind: "delete", access: "feature" },
   "POST /storage/employee": { feature: "storage.read.*", kind: "read", access: "feature" },
   "POST /storage/list": { feature: "storage.read.*", kind: "read", access: "feature" },
+
+  // Multi-company CRM: the switcher lists only the caller's OWN allowed companies -> any CRM user.
+  "GET /crmCompany/allowed": { feature: "-", kind: "read", access: "token" },
   // HR Policy: single manage leaf gates every route (there is no hr.policy.read.* leaf).
   "GET /hrPolicy/settings": { feature: "hr.policy.manage.*", kind: "read", access: "feature" },
   "POST /hrPolicy/settings": { feature: "hr.policy.manage.*", kind: "update", access: "feature" },

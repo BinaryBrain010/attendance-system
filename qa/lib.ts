@@ -41,10 +41,11 @@ export interface HttpResult { status: number; ok: boolean; json: any; text?: str
 
 export async function http(
   method: string, pathname: string,
-  opts: { token?: string; body?: any } = {}
+  opts: { token?: string; body?: any; company?: string } = {}
 ): Promise<HttpResult> {
   const headers: any = { "Content-Type": "application/json" };
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+  if (opts.company) headers["X-Company-Id"] = opts.company; // multi-company CRM selector
   let res: Response;
   try {
     res = await fetch(BASE + pathname, {

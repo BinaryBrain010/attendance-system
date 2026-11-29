@@ -2,11 +2,12 @@ import prisma from "../../../../core/models/base.model";
 import { resolveScope, assertRowInScope, resolveAssignment } from "../../shared/scope";
 import { assertTransition, allowedNext } from "../../shared/stateMachine";
 import { normalizePhone, searchPhoneDigits } from "../../shared/phone";
+import { companyCode } from "../../shared/company";
 import { NotFoundError, AppError } from "../../../../core/errors/app.error";
 
 function filterWhere(f: any = {}): Record<string, any> {
   const w: Record<string, any> = {};
-  if (f.company) w.company = f.company;
+  // company comes from scope.where (resolved), never the body.
   if (f.city) w.city = { contains: f.city, mode: "insensitive" };
   if (f.status) w.status = f.status;
   if (f.agentId) w.agentId = f.agentId;
@@ -24,10 +25,13 @@ function filterWhere(f: any = {}): Record<string, any> {
   if (f.from || f.to) { w.reportedAt = {}; if (f.from) w.reportedAt.gte = new Date(f.from); if (f.to) w.reportedAt.lte = new Date(f.to); }
   return w;
 }
-async function nextReturnNo(): Promise<string> {
-  const rows = await prisma.salesReturn.findMany({ where: { returnNo: { startsWith: "RET-" } }, select: { returnNo: true } });
-  let max = 0; for (const r of rows) { const m = r.returnNo.match(/(\d+)/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
-  return `RET-${String(max + 1).padStart(4, "0")}`;
+async function nextReturnNo(company: string): Promise<string> {
+  const code = await companyCode(company);
+  const rows = await prisma.salesReturn.findMany({ where: { company: company as any }, select: { returnNo: true } });
+  let max = 0;
+  // Only real return codes: legacy "RET-0001" and new "OK-RET-0001" (ignore any non-code value).
+  for (const r of rows) { const m = (r.returnNo || "").match(/(?:^|-)RET-(\d+)$/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
+  return `${code}-RET-${String(max + 1).padStart(4, "0")}`;
 }
 const itemData = (returnId: string, it: any) => ({ returnId, productId: it.productId ?? null, description: it.description ?? null, quantity: it.quantity ?? 1 });
 
@@ -61,12 +65,12 @@ class SalesReturnService {
     const { items = [], ...h } = data;
     if (!h.reason || !String(h.reason).trim()) throw new AppError(400, "A reason is required to report a return");
     h.agentId = resolveAssignment(scope, h.agentId);
-    const returnNo = h.returnNo || (await nextReturnNo());
+    const returnNo = h.returnNo || (await nextReturnNo(scope.company));
     return prisma.$transaction(async (tx: any) => {
       const r = await tx.salesReturn.create({
         data: { returnNo, orderId: h.orderId ?? null, customerName: h.customerName, phone: h.phone ?? null, phoneNormalized: normalizePhone(h.phone), city: h.city ?? null,
           status: "REPORTED", reason: h.reason, courier: h.courier ?? null, trackingNo: h.trackingNo ?? null, agentId: h.agentId ?? null,
-          company: h.company ?? "OKASHASMART", createdBy: userId },
+          company: scope.company, createdBy: userId },
       });
       for (const it of items) await tx.returnItem.create({ data: itemData(r.id, it) });
       return r;
@@ -77,11 +81,11 @@ class SalesReturnService {
   async fromOrder(userId: string, orderId: string, reason: string) {
     const scope = await resolveScope(userId, "return");
     if (!reason || !String(reason).trim()) throw new AppError(400, "A reason is required to report a return");
-    const order = await prisma.salesOrder.findUnique({ where: { id: orderId }, include: { items: { where: { isDeleted: null } } } });
+    const order = await prisma.salesOrder.findFirst({ where: { id: orderId, company: scope.company as any }, include: { items: { where: { isDeleted: null } } } });
     if (!order || order.isDeleted) throw new NotFoundError("Order");
     if (!["DISPATCHED", "DELIVERED"].includes(order.status)) throw new AppError(409, `Only a DISPATCHED/DELIVERED order can be returned (it is ${order.status})`);
     const agentId = resolveAssignment(scope, order.agentId ?? null);
-    const returnNo = await nextReturnNo();
+    const returnNo = await nextReturnNo(scope.company);
     return prisma.$transaction(async (tx: any) => {
       const r = await tx.salesReturn.create({
         data: { returnNo, orderId: order.id, customerName: order.customerName, phone: order.phone, phoneNormalized: normalizePhone(order.phone), city: order.city, status: "REPORTED",

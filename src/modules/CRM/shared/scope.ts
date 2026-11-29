@@ -29,14 +29,16 @@
 import prisma from "../../../core/models/base.model";
 import { AgentScope } from "@prisma/client";
 import { GOD_ID, getFeatureSet, holds } from "./access";
+import { requireCompany } from "./company";
 import { ForbiddenError } from "../../../core/errors/app.error";
 import logger from "../../../core/logger/logger";
 
 export type CrmEntity = "lead" | "quotation" | "order" | "return";
 export type ScopeMode = "ALL" | "TEAM" | "OWN" | "NONE";
 
-/** Row-ownership shape the assert helpers read: an agent-owned row and/or a created-by row. */
-export type OwnedRow = { agentId?: string | null; createdById?: string | null };
+/** Row-ownership shape the assert helpers read: an agent-owned row and/or a created-by row. `company`
+ *  (present on the fetched row) is checked for isolation whenever it is set. */
+export type OwnedRow = { agentId?: string | null; createdById?: string | null; company?: string | null };
 
 export interface ScopeResult {
   mode: ScopeMode;
@@ -45,6 +47,8 @@ export interface ScopeResult {
   teamAgentIds: string[];
   /** Set only for the no-agent OWN-by-createdBy fallback: the caller's user id. null otherwise. */
   createdById: string | null;
+  /** The selected company (always set) — every `where` above already filters by it. */
+  company: string;
 }
 
 const RANK: Record<ScopeMode, number> = { NONE: 0, OWN: 1, TEAM: 2, ALL: 3 };
@@ -57,8 +61,12 @@ function scopeFromAgent(s: AgentScope | undefined | null): ScopeMode {
 
 /** Resolve the caller's scope for a CRM entity into a Prisma where-fragment. */
 export async function resolveScope(userId: string, entity: CrmEntity): Promise<ScopeResult> {
+  // Multi-company: the selected company (validated by resolveCompany middleware) scopes EVERY where.
+  const company = requireCompany();
+  const cw = { company } as Record<string, any>;
+
   if (userId === GOD_ID) {
-    return { mode: "ALL", where: {}, agentId: null, teamAgentIds: [], createdById: null };
+    return { mode: "ALL", where: { ...cw }, agentId: null, teamAgentIds: [], createdById: null, company };
   }
 
   const feats = await getFeatureSet(userId);
@@ -67,28 +75,25 @@ export async function resolveScope(userId: string, entity: CrmEntity): Promise<S
   else if (holds(feats, `crm.${entity}.read.team.*`)) featureScope = "TEAM";
   else if (holds(feats, `crm.${entity}.read.own.*`)) featureScope = "OWN";
 
+  // The caller's agent IN THE SELECTED COMPANY (a user may be an agent in each company).
   const agent = await prisma.salesAgent.findFirst({
-    where: { userId, isDeleted: null },
+    where: { userId, company: company as any, isDeleted: null },
     select: { id: true, scope: true },
   });
 
-  // ---- No SalesAgent profile: safety fallback (#4) ---------------------------------------------
+  // ---- No SalesAgent profile in this company: safety fallback (#4) ------------------------------
   if (!agent) {
     if (featureScope === "ALL") {
-      // Holds the explicit view-all feature (crm.<e>.read.all.* or an all-ancestor): truly ALL.
-      return { mode: "ALL", where: {}, agentId: null, teamAgentIds: [], createdById: null };
+      return { mode: "ALL", where: { ...cw }, agentId: null, teamAgentIds: [], createdById: null, company };
     }
     if (featureScope === "OWN" || featureScope === "TEAM") {
-      // Has a read feature but no agent row. NEVER expose ALL: restrict to the caller's OWN created
-      // rows and warn (mis-configured account — link it to a SalesAgent, see the agent-linking UI).
       logger.warn(
-        `[crm.scope] user=${userId} entity=${entity} holds ${featureScope} read but has no SalesAgent profile; ` +
-          `restricting to OWN-by-createdBy (never ALL). Link this login to an agent.`
+        `[crm.scope] user=${userId} entity=${entity} company=${company} holds ${featureScope} read but has no SalesAgent ` +
+          `profile in this company; restricting to OWN-by-createdBy (never ALL). Link this login to an agent.`
       );
-      return { mode: "OWN", where: { createdById: userId }, agentId: null, teamAgentIds: [], createdById: userId };
+      return { mode: "OWN", where: { ...cw, createdById: userId }, agentId: null, teamAgentIds: [], createdById: userId, company };
     }
-    // No read feature at all.
-    return { mode: "NONE", where: { agentId: "__none__" }, agentId: null, teamAgentIds: [], createdById: null };
+    return { mode: "NONE", where: { ...cw, agentId: "__none__" }, agentId: null, teamAgentIds: [], createdById: null, company };
   }
 
   // ---- Has a SalesAgent profile: effective = min(featureScope, agentScope) ----------------------
@@ -96,25 +101,27 @@ export async function resolveScope(userId: string, entity: CrmEntity): Promise<S
   const effective: ScopeMode = RANK[featureScope] <= RANK[agentCap] ? featureScope : agentCap;
 
   if (effective === "ALL") {
-    return { mode: "ALL", where: {}, agentId: agent.id, teamAgentIds: [], createdById: null };
+    return { mode: "ALL", where: { ...cw }, agentId: agent.id, teamAgentIds: [], createdById: null, company };
   }
   if (effective === "NONE") {
-    return { mode: "NONE", where: { agentId: "__none__" }, agentId: agent.id, teamAgentIds: [], createdById: null };
+    return { mode: "NONE", where: { ...cw, agentId: "__none__" }, agentId: agent.id, teamAgentIds: [], createdById: null, company };
   }
   if (effective === "OWN") {
-    return { mode: "OWN", where: { agentId: agent.id }, agentId: agent.id, teamAgentIds: [agent.id], createdById: null };
+    return { mode: "OWN", where: { ...cw, agentId: agent.id }, agentId: agent.id, teamAgentIds: [agent.id], createdById: null, company };
   }
-  // TEAM: self + direct reports
+  // TEAM: self + direct reports (within the same company).
   const members = await prisma.salesAgent.findMany({
-    where: { teamLeadId: agent.id, isDeleted: null },
+    where: { teamLeadId: agent.id, company: company as any, isDeleted: null },
     select: { id: true },
   });
   const teamAgentIds = [agent.id, ...members.map((m) => m.id)];
-  return { mode: "TEAM", where: { agentId: { in: teamAgentIds } }, agentId: agent.id, teamAgentIds, createdById: null };
+  return { mode: "TEAM", where: { ...cw, agentId: { in: teamAgentIds } }, agentId: agent.id, teamAgentIds, createdById: null, company };
 }
 
 /** True if a single row is visible under a resolved scope. Pass the row (agentId + createdById). */
 export function rowInScope(scope: ScopeResult, row: OwnedRow | null | undefined): boolean {
+  // Company isolation first: a row from another company is NEVER in scope (even for ALL / god).
+  if (row && row.company != null && row.company !== scope.company) return false;
   if (scope.mode === "ALL") return true;
   if (scope.mode === "NONE") return false;
   // OWN-by-createdBy fallback: only the caller's own created rows are visible.

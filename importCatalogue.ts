@@ -204,7 +204,7 @@ async function main() {
   // categories
   const catId: Record<string, string> = {};
   for (const name of catList) {
-    const c = await prisma.category.upsert({ where: { name }, update: { isActive: true, isDeleted: null }, create: { name } });
+    const c = await prisma.category.upsert({ where: { company_name: { company: "OKASHASMART", name } }, update: { isActive: true, isDeleted: null }, create: { name } });
     catId[name] = c.id;
   }
 
@@ -227,7 +227,7 @@ async function main() {
 
   let created = 0, updated = 0, imagesSet = 0, pendingPrices = 0;
   for (const row of rows) {
-    const existingProd = await prisma.product.findUnique({ where: { sku: row.sku }, select: { id: true, specs: true } });
+    const existingProd = await prisma.product.findFirst({ where: { sku: row.sku, company: "OKASHASMART" }, select: { id: true, specs: true } });
     const specs = { ...((existingProd?.specs as any) || {}), colour: row.colour || null };
     let productId: string;
     if (existingProd) {

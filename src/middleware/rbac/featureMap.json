@@ -609,6 +609,11 @@
     "feature": "crm.catalogue.update.*",
     "kind": "update"
   },
+  "GET /crmCompany/allowed": {
+    "access": "token",
+    "feature": "-",
+    "kind": "read"
+  },
   "POST /crmPriceList/bulkPrice": {
     "access": "feature",
     "feature": "crm.catalogue.cost.*",

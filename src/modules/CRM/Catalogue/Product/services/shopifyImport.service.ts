@@ -111,18 +111,19 @@ class ShopifyImportService {
     // ---- persist ----
     const catId: Record<string, string> = {};
     for (const name of cats) {
-      const c = await prisma.category.upsert({ where: { name }, update: { isDeleted: null }, create: { name } });
+      // Shopify sync is Okasha Smart only.
+      const c = await prisma.category.upsert({ where: { company_name: { company: "OKASHASMART", name } }, update: { isDeleted: null }, create: { name } });
       catId[name] = c.id;
     }
     const brandId: Record<string, string> = {};
     for (const name of brands) {
-      const b = await prisma.brand.upsert({ where: { name }, update: { isDeleted: null }, create: { name } });
+      const b = await prisma.brand.upsert({ where: { company_name: { company: "OKASHASMART", name } }, update: { isDeleted: null }, create: { name } });
       brandId[name] = b.id;
     }
     let P = 0, V = 0, PR = 0, IM = 0;
     for (const p of products) {
       const prod = await prisma.product.upsert({
-        where: { sku: p.sku },
+        where: { company_sku: { company: "OKASHASMART", sku: p.sku } },
         update: { name: p.name, categoryId: catId[p.category], brandId: p.brand ? brandId[p.brand] : null, isDeleted: null },
         create: { sku: p.sku, name: p.name, categoryId: catId[p.category], brandId: p.brand ? brandId[p.brand] : null, status: "ACTIVE" },
       });

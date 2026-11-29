@@ -4,11 +4,12 @@ import { normalizePhone, searchPhoneDigits } from "../../shared/phone";
 import { priceLines } from "../../shared/pricing";
 import { assertTransition, allowedNext } from "../../shared/stateMachine";
 import { syncLeadStage } from "../../shared/leadSync";
+import { companyCode, requireCompany } from "../../shared/company";
 import { NotFoundError, AppError } from "../../../../core/errors/app.error";
 
 function filterWhere(f: any = {}): Record<string, any> {
   const w: Record<string, any> = {};
-  if (f.company) w.company = f.company;
+  // company comes from scope.where (resolved), never the body.
   if (f.outlet) w.outlet = f.outlet;
   if (f.city) w.city = { contains: f.city, mode: "insensitive" };
   if (f.status) w.status = f.status;
@@ -35,11 +36,13 @@ function computeTotals(items: any[], headerDiscount = 0) {
   const lines = items.map((it) => { const lineTotal = (it.quantity || 1) * (it.unitPrice || 0) - (it.lineDiscount || 0); subtotal += lineTotal; return { ...it, lineTotal }; });
   return { lines, subtotal, total: subtotal - (headerDiscount || 0) };
 }
-async function nextOrderNo(): Promise<string> {
-  const rows = await prisma.salesOrder.findMany({ where: { orderNo: { startsWith: "SO-" } }, select: { orderNo: true } });
+async function nextOrderNo(company: string): Promise<string> {
+  const code = await companyCode(company);
+  const rows = await prisma.salesOrder.findMany({ where: { company: company as any }, select: { orderNo: true } });
   let max = 0;
-  for (const r of rows) { const m = r.orderNo.match(/(\d+)/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
-  return `SO-${String(max + 1).padStart(4, "0")}`;
+  // Only real order codes: legacy "SO-0001" and new "OK-SO-0001" (ignore any non-code value).
+  for (const r of rows) { const m = (r.orderNo || "").match(/(?:^|-)SO-(\d+)$/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
+  return `${code}-SO-${String(max + 1).padStart(4, "0")}`;
 }
 const lineData = (orderId: string, l: any) => ({
   orderId, productId: l.productId ?? null, variantId: l.variantId ?? null, description: l.description ?? null,
@@ -76,9 +79,10 @@ class SalesOrderService {
   private async persist(userId: string, h: any, items: any[], extra: any = {}) {
     // `tier` is transient: an order has no tier column, but product-linked lines with no explicit
     // unitPrice are priced at it (default RETAIL). It is never stored on the order.
+    const company = requireCompany();
     const priced = await priceLines(items, h.tier ?? "RETAIL");
     const { lines, subtotal, total } = computeTotals(priced, h.discount || 0);
-    const orderNo = h.orderNo || (await nextOrderNo());
+    const orderNo = h.orderNo || (await nextOrderNo(company));
     return prisma.$transaction(async (tx: any) => {
       const o = await tx.salesOrder.create({
         data: {
@@ -86,7 +90,7 @@ class SalesOrderService {
           city: h.city ?? null, area: h.area ?? null, outlet: h.outlet ?? null, address: h.address ?? null, status: "DRAFT", subtotal, discount: h.discount || 0,
           total, channel: h.channel ?? null, externalOrderNo: h.externalOrderNo ?? null, courier: h.courier ?? null, trackingNo: h.trackingNo ?? null,
           paymentType: h.paymentType ?? null, amountReceived: h.amountReceived ?? null, agentId: h.agentId ?? null,
-          company: h.company ?? "OKASHASMART", createdBy: userId, ...extra,
+          company, createdBy: userId, ...extra,
         },
       });
       for (const l of lines) await tx.salesOrderItem.create({ data: lineData(o.id, l) });
@@ -104,7 +108,7 @@ class SalesOrderService {
   /** Lead -> SalesOrder (carries customer + the lead's product as a line if it has a current price). */
   async fromLead(userId: string, leadId: string) {
     const scope = await resolveScope(userId, "order");
-    const lead = await prisma.lead.findUnique({ where: { id: leadId } });
+    const lead = await prisma.lead.findFirst({ where: { id: leadId, company: scope.company as any } });
     if (!lead || lead.isDeleted) throw new NotFoundError("Lead");
     const agentId = resolveAssignment(scope, lead.agentId ?? null);
     const items: any[] = [];
@@ -115,7 +119,7 @@ class SalesOrderService {
   /** Accepted Quotation -> SalesOrder (carries its line items + customer). */
   async fromQuotation(userId: string, quotationId: string) {
     const scope = await resolveScope(userId, "order");
-    const q = await prisma.quotation.findUnique({ where: { id: quotationId }, include: { items: { where: { isDeleted: null } } } });
+    const q = await prisma.quotation.findFirst({ where: { id: quotationId, company: scope.company as any }, include: { items: { where: { isDeleted: null } } } });
     if (!q || q.isDeleted) throw new NotFoundError("Quotation");
     if (q.status !== "ACCEPTED") throw new AppError(409, `Quotation must be ACCEPTED to convert to an order (it is ${q.status})`);
     const agentId = resolveAssignment(scope, q.agentId ?? null);

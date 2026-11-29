@@ -187,7 +187,7 @@ async function main() {
   const MAP = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src", "middleware", "rbac", "featureMap.json"), "utf8"));
   const crmKeys = Object.keys(MAP).filter((k) => /\s\/(crm|lead|quotation|salesOrder|salesAgent)/.test(k));
   check("crm routes mapped >= 80", crmKeys.length >= 80, `got ${crmKeys.length}`);
-  check("all crm routes access=feature with crm.* feature", crmKeys.every((k) => MAP[k].access === "feature" && MAP[k].feature.startsWith("crm.")));
+  check("all crm routes access=feature with crm.* feature (switcher is token)", crmKeys.every((k) => k === "GET /crmCompany/allowed" ? MAP[k].access === "token" : (MAP[k].access === "feature" && MAP[k].feature.startsWith("crm."))));
 
   console.log("\n[crm] ===== enforcement (RBAC_ENFORCE=on) =====");
   check("NO_CRM -> /crmCategory/getAll 403", (await api("GET", "/crmCategory/getAll", tNo)).status === 403);
@@ -536,7 +536,7 @@ async function main() {
   const qg = await api("POST", "/quotation/getById", tAdmin, { id: qid });
   check("persisted 2 line items", (qg.data?.items || []).length === 2, `got ${(qg.data?.items || []).length}`);
   check("totals: lineA=1900, subtotal=6900, total=6700", (qg.data?.items || []).some((i: any) => i.lineTotal === 1900) && qg.data?.subtotal === 6900 && qg.data?.total === 6700, `sub ${qg.data?.subtotal} tot ${qg.data?.total}`);
-  check("quotationNo generated (Q-NNNN)", /^Q-\d{4}$/.test(qg.data?.quotationNo || ""), qg.data?.quotationNo);
+  check("quotationNo generated (OK-Q-NNNN, per-company)", /^OK-Q-\d{4}$/.test(qg.data?.quotationNo || ""), qg.data?.quotationNo);
   check("ADMIN sees margin", typeof qg.data?.margin === "number");
   const qgv = await api("POST", "/quotation/getById", tViewer, { id: qid });
   check("VIEWER (no cost) margin stripped + no unitCost", qgv.status === 200 && qgv.data?.margin === undefined && (qgv.data?.items || []).every((i: any) => !("unitCost" in i)));
@@ -563,7 +563,7 @@ async function main() {
   const qlead = await prisma.lead.create({ data: { customerName: `${QTAG}QL`, phone: "0300-5550001", stage: "QUALIFIED", agentId: AG001.id, company: "OKASHASMART" } });
   const nlead = await prisma.lead.create({ data: { customerName: `${QTAG}NL`, phone: "0300-5550002", stage: "NEW", agentId: AG001.id, company: "OKASHASMART" } });
   const fromLeadQ = await api("POST", "/quotation/fromLead", tAdmin, { leadId: qlead.id });
-  check("lead(QUALIFIED)->quotation 201", fromLeadQ.status === 201 && /^Q-\d{4}$/.test(fromLeadQ.data?.quotationNo || ""), `status ${fromLeadQ.status}`);
+  check("lead(QUALIFIED)->quotation 201", fromLeadQ.status === 201 && /^OK-Q-\d{4}$/.test(fromLeadQ.data?.quotationNo || ""), `status ${fromLeadQ.status}`);
   check("lead(NEW)->quotation -> 409 (not quote-ready)", (await api("POST", "/quotation/fromLead", tAdmin, { leadId: nlead.id })).status === 409);
   check("lead->order 201", (await api("POST", "/salesOrder/fromLead", tAdmin, { leadId: qlead.id })).status === 201);
 
@@ -581,7 +581,7 @@ async function main() {
   console.log("\n[crm] ===== Phase 3: order state machine + reattempt =====");
   const oc = await api("POST", "/salesOrder/create", tAdmin, { customerName: `${QTAG}Ord`, items: [{ description: "Y", quantity: 1, unitPrice: 10000 }] });
   const oid = oc.data?.id;
-  check("order create 201 (orderNo SO-NNNN)", oc.status === 201 && /^SO-\d{4}$/.test(oc.data?.orderNo || ""));
+  check("order create 201 (orderNo OK-SO-NNNN, per-company)", oc.status === 201 && /^OK-SO-\d{4}$/.test(oc.data?.orderNo || ""));
   const otrans = (to: string, reason?: string) => api("POST", "/salesOrder/transition", tAdmin, { id: oid, to, ...(reason ? { reason } : {}) });
   check("invalid DRAFT->DELIVERED -> 409", (await otrans("DELIVERED")).status === 409);
   check("reattempt on DRAFT -> 409", (await api("POST", "/salesOrder/reattempt", tAdmin, { id: oid })).status === 409);
@@ -600,7 +600,7 @@ async function main() {
   console.log("\n[crm] ===== Phase 3: returns =====");
   check("return create without reason -> 400", (await api("POST", "/salesReturn/create", tAdmin, { customerName: `${QTAG}R` })).status === 400);
   const rc = await api("POST", "/salesReturn/create", tAdmin, { customerName: `${QTAG}R`, reason: "wrong item", items: [{ description: "returned thing", quantity: 1 }] });
-  check("return create with reason -> 201 (RET-NNNN)", rc.status === 201 && /^RET-\d{4}$/.test(rc.data?.returnNo || ""), `status ${rc.status}`);
+  check("return create with reason -> 201 (OK-RET-NNNN, per-company)", rc.status === 201 && /^OK-RET-\d{4}$/.test(rc.data?.returnNo || ""), `status ${rc.status}`);
   const rid = rc.data?.id;
   check("return REPORTED->RESTOCKED invalid -> 409", (await api("POST", "/salesReturn/transition", tAdmin, { id: rid, to: "RESTOCKED" })).status === 409);
   check("return REPORTED->RECEIVED_BACK -> 200", (await api("POST", "/salesReturn/transition", tAdmin, { id: rid, to: "RECEIVED_BACK" })).status === 200);

@@ -77,6 +77,7 @@ import QuotationRoutes from "../../modules/CRM/Quotation/routes/quotation.routes
 import SalesOrderRoutes from "../../modules/CRM/SalesOrder/routes/salesOrder.routes";
 import SalesReturnRoutes from "../../modules/CRM/Return/routes/salesReturn.routes";
 import CrmReportRoutes from "../../modules/CRM/Report/routes/report.routes";
+import CrmCompanyRoutes from "../../modules/CRM/Company/routes/crmCompany.routes";
 import TeamRoutes from "../../modules/Work/Team/routes/team.routes";
 import TaskRoutes from "../../modules/Work/Task/routes/task.routes";
 import DailyReportRoutes from "../../modules/Work/DailyReport/routes/dailyReport.routes";
@@ -287,6 +288,7 @@ class App {
       SalesOrderRoutes,
       SalesReturnRoutes,
       CrmReportRoutes,
+      CrmCompanyRoutes,
       TeamRoutes,
       TaskRoutes,
       DailyReportRoutes,

@@ -26,7 +26,7 @@ const AGENT_CODE = "AG-ONLINE";
 const EMP_CODE = "SYS-ONLINE-ORDERS";
 
 async function ensureAgent(): Promise<string> {
-  const existing = await prisma.salesAgent.findUnique({ where: { agentCode: AGENT_CODE } });
+  const existing = await prisma.salesAgent.findFirst({ where: { agentCode: AGENT_CODE } });
   if (existing) return existing.id;
   let emp = await prisma.employee.findUnique({ where: { code: EMP_CODE } });
   if (!emp) {

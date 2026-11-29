@@ -46,9 +46,9 @@ async function grant(userId: string, features: string[]) {
 }
 
 async function main() {
-  const AG001 = await prisma.salesAgent.findUnique({ where: { agentCode: "AG001" } });
-  const AG003 = await prisma.salesAgent.findUnique({ where: { agentCode: "AG003" } });
-  const AG006 = await prisma.salesAgent.findUnique({ where: { agentCode: "AG006" } });
+  const AG001 = await prisma.salesAgent.findFirst({ where: { agentCode: "AG001" } });
+  const AG003 = await prisma.salesAgent.findFirst({ where: { agentCode: "AG003" } });
+  const AG006 = await prisma.salesAgent.findFirst({ where: { agentCode: "AG006" } });
   if (!AG001?.userId || !AG006?.userId || !AG003) { console.error("need AG001+user, AG003, AG006+user — run crmSeed first"); process.exit(1); }
 
   // team: AG006 leads AG001 + AG003

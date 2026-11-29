@@ -1,4 +1,6 @@
 import prisma from "../../../../../core/models/base.model";
+import { requireCompany } from "../../../shared/company";
+import { ForbiddenError } from "../../../../../core/errors/app.error";
 
 const currentPrice = { where: { isDeleted: null, validTo: null } };
 // Detail include: full image (base64 data URL in `url`) for a single product.
@@ -20,15 +22,23 @@ const listInclude = {
   prices: currentPrice,
 };
 
+// Catalogue is per-company (SolarMax sells different products). Every query is scoped to the
+// selected company; sub-row sales aggregates are filtered through their parent order/quotation/return.
 class ProductService {
+  private co() { return requireCompany() as any; }
+  private async assertProductCompany(id: string): Promise<void> {
+    const p = await prisma.product.findFirst({ where: { id, company: this.co() }, select: { id: true } });
+    if (!p) throw new ForbiddenError("Product is outside the selected company");
+  }
   getAll() {
-    return prisma.product.findMany({ where: { isDeleted: null }, include: listInclude, orderBy: { name: "asc" } });
+    return prisma.product.findMany({ where: { isDeleted: null, company: this.co() }, include: listInclude, orderBy: { name: "asc" } });
   }
   async get(page = 1, pageSize = 10) {
+    const where = { isDeleted: null, company: this.co() };
     const skip = (page - 1) * pageSize;
     const [data, totalSize] = await Promise.all([
-      prisma.product.findMany({ where: { isDeleted: null }, include: listInclude, skip, take: pageSize, orderBy: { name: "asc" } }),
-      prisma.product.count({ where: { isDeleted: null } }),
+      prisma.product.findMany({ where, include: listInclude, skip, take: pageSize, orderBy: { name: "asc" } }),
+      prisma.product.count({ where }),
     ]);
     return { data, totalSize };
   }
@@ -36,10 +46,10 @@ class ProductService {
     return prisma.product.gpPgFindDeletedMany(page, pageSize);
   }
   getById(id: string) {
-    return prisma.product.findUnique({ where: { id, isDeleted: null }, include });
+    return prisma.product.findFirst({ where: { id, isDeleted: null, company: this.co() }, include });
   }
   byCategory(categoryId: string) {
-    return prisma.product.findMany({ where: { isDeleted: null, categoryId }, include: listInclude, orderBy: { name: "asc" } });
+    return prisma.product.findMany({ where: { isDeleted: null, company: this.co(), categoryId }, include: listInclude, orderBy: { name: "asc" } });
   }
   /**
    * Sales of a product: sold qty + revenue from DELIVERED order lines, quoted qty, returned qty, and
@@ -48,12 +58,15 @@ class ProductService {
    * productId (no relation), so we query the item tables directly.
    */
   async sales(productId: string) {
+    await this.assertProductCompany(productId);
+    const co = this.co();
+    // Sub-row isolation: line items are filtered through their parent order/quotation/return company.
     const [orderItems, quoteItems, returnItems, recentOrders, recentQuotes] = await Promise.all([
-      prisma.salesOrderItem.findMany({ where: { productId, isDeleted: null, order: { isDeleted: null, status: "DELIVERED" } }, select: { quantity: true, lineTotal: true, unitCost: true } }),
-      prisma.quotationItem.findMany({ where: { productId, isDeleted: null }, select: { quantity: true } }),
-      prisma.returnItem.findMany({ where: { productId, isDeleted: null }, select: { quantity: true } }),
-      prisma.salesOrderItem.findMany({ where: { productId, isDeleted: null }, select: { quantity: true, unitPrice: true, lineTotal: true, order: { select: { id: true, orderNo: true, customerName: true, status: true, createdAt: true } } }, orderBy: { id: "desc" }, take: 10 }),
-      prisma.quotationItem.findMany({ where: { productId, isDeleted: null }, select: { quantity: true, unitPrice: true, quotation: { select: { id: true, quotationNo: true, version: true, customerName: true, status: true, createdAt: true } } }, orderBy: { id: "desc" }, take: 10 }),
+      prisma.salesOrderItem.findMany({ where: { productId, isDeleted: null, order: { isDeleted: null, status: "DELIVERED", company: co } }, select: { quantity: true, lineTotal: true, unitCost: true } }),
+      prisma.quotationItem.findMany({ where: { productId, isDeleted: null, quotation: { company: co } }, select: { quantity: true } }),
+      prisma.returnItem.findMany({ where: { productId, isDeleted: null, return: { company: co } }, select: { quantity: true } }),
+      prisma.salesOrderItem.findMany({ where: { productId, isDeleted: null, order: { company: co } }, select: { quantity: true, unitPrice: true, lineTotal: true, order: { select: { id: true, orderNo: true, customerName: true, status: true, createdAt: true } } }, orderBy: { id: "desc" }, take: 10 }),
+      prisma.quotationItem.findMany({ where: { productId, isDeleted: null, quotation: { company: co } }, select: { quantity: true, unitPrice: true, quotation: { select: { id: true, quotationNo: true, version: true, customerName: true, status: true, createdAt: true } } }, orderBy: { id: "desc" }, take: 10 }),
     ]);
     const soldQty = orderItems.reduce((t, i) => t + (i.quantity || 0), 0);
     const revenue = orderItems.reduce((t, i) => t + (i.lineTotal || 0), 0);
@@ -70,24 +83,29 @@ class ProductService {
     };
   }
   total() {
-    return prisma.product.gpCount();
+    return prisma.product.count({ where: { isDeleted: null, company: this.co() } });
   }
   create(data: any) {
-    return prisma.product.gpCreate(data);
+    return prisma.product.gpCreate({ ...data, company: requireCompany() });
   }
-  update(id: string, data: any) {
+  async update(id: string, data: any) {
+    await this.assertProductCompany(id);
+    if (Object.prototype.hasOwnProperty.call(data, "company")) delete data.company;
     return prisma.product.gpUpdate(id, data);
   }
-  addVariant(productId: string, v: any) {
+  async addVariant(productId: string, v: any) {
+    await this.assertProductCompany(productId);
     return prisma.productVariant.create({ data: { productId, name: v.name, attributes: v.attributes ?? undefined, skuSuffix: v.skuSuffix ?? null, isActive: v.isActive ?? true } });
   }
-  addImage(productId: string, img: any) {
+  async addImage(productId: string, img: any) {
+    await this.assertProductCompany(productId);
     return prisma.productImage.create({ data: { productId, url: img.url, isPrimary: img.isPrimary ?? false, sortOrder: img.sortOrder ?? 0 } });
   }
-  remove(id: string) {
+  async remove(id: string) {
+    await this.assertProductCompany(id);
     return prisma.product.gpSoftDelete(id);
   }
-  restore(id: string) {
+  async restore(id: string) {
     return prisma.product.gpRestore(id);
   }
   /** Typeahead for the quotation/order product picker: matches name or SKU, and returns each
@@ -95,7 +113,7 @@ class ProductService {
    * can show the tier price and block pending lines without extra round-trips. */
   async search(term: string, page = 1, pageSize = 10) {
     const t = String(term ?? "").trim();
-    const where: any = { isDeleted: null };
+    const where: any = { isDeleted: null, company: this.co() };
     if (t) where.OR = [
       { name: { contains: t, mode: "insensitive" } },
       { sku: { contains: t, mode: "insensitive" } },

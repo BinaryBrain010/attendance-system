@@ -1,13 +1,14 @@
 import prisma from "../../../../core/models/base.model";
 import { resolveScope } from "../../shared/scope";
+import { requireCompany } from "../../shared/company";
 import { OPEN_STAGES, weightedValue, probabilityFor } from "../../shared/computed";
 import { normalizePhone } from "../../shared/phone";
 import { computeCustomerStatus, type CustomerStatus } from "../../shared/customerStatus";
 
-/** Common filter -> where fragment (company / outlet / city / agent / channel / date range). */
+/** Common filter -> where fragment (outlet / city / agent / channel / date range). Company is applied
+ *  by scope.where (resolved), never taken from the body. */
 function baseWhere(f: any = {}, dateField = "createdAt"): Record<string, any> {
   const w: Record<string, any> = { isDeleted: null };
-  if (f.company) w.company = f.company;
   if (f.outlet) w.outlet = f.outlet;
   if (f.city) w.city = { contains: f.city, mode: "insensitive" };
   if (f.channel) w.channel = f.channel;
@@ -21,7 +22,7 @@ const daysBetween = (a: Date, b: Date) => Math.floor((startOfDay(b).getTime() - 
 const FUNNEL_ORDER = ["NEW", "CONTACTED", "QUALIFIED", "QUOTATION", "NEGOTIATION", "WON"];
 
 async function agentNames(): Promise<Record<string, { code: string; name: string; target: number | null }>> {
-  const agents = await prisma.salesAgent.findMany({ where: { isDeleted: null }, include: { employee: { select: { name: true, surname: true } } } });
+  const agents = await prisma.salesAgent.findMany({ where: { isDeleted: null, company: requireCompany() as any }, include: { employee: { select: { name: true, surname: true } } } });
   const map: Record<string, any> = {};
   for (const a of agents) map[a.id] = { code: a.agentCode, name: a.employee ? `${a.employee.name} ${a.employee.surname}` : a.agentCode, target: a.monthlyTarget };
   return map;

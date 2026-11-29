@@ -4,11 +4,12 @@ import { priceLines } from "../../shared/pricing";
 import { normalizePhone, searchPhoneDigits } from "../../shared/phone";
 import { assertTransition, allowedNext } from "../../shared/stateMachine";
 import { syncLeadStage } from "../../shared/leadSync";
+import { companyCode } from "../../shared/company";
 import { NotFoundError, AppError } from "../../../../core/errors/app.error";
 
 function filterWhere(f: any = {}): Record<string, any> {
   const w: Record<string, any> = {};
-  if (f.company) w.company = f.company;
+  // company comes from scope.where (resolved), never the body.
   if (f.outlet) w.outlet = f.outlet;
   if (f.status) w.status = f.status;
   if (f.tier) w.tier = f.tier;
@@ -39,11 +40,13 @@ function computeTotals(items: any[], headerDiscount = 0) {
   return { lines, subtotal, total: subtotal - (headerDiscount || 0) };
 }
 
-async function nextQuotationNo(): Promise<string> {
-  const rows = await prisma.quotation.findMany({ where: { quotationNo: { startsWith: "Q-" } }, select: { quotationNo: true } });
+async function nextQuotationNo(company: string): Promise<string> {
+  const code = await companyCode(company);
+  const rows = await prisma.quotation.findMany({ where: { company: company as any }, select: { quotationNo: true } });
   let max = 0;
-  for (const r of rows) { const m = r.quotationNo.match(/(\d+)/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
-  return `Q-${String(max + 1).padStart(4, "0")}`;
+  // Only real quote codes: legacy "Q-0001" and new "OK-Q-0001" (ignore any non-code value).
+  for (const r of rows) { const m = (r.quotationNo || "").match(/(?:^|-)Q-(\d+)$/); if (m) max = Math.max(max, parseInt(m[1], 10)); }
+  return `${code}-Q-${String(max + 1).padStart(4, "0")}`;
 }
 
 const HEADER_FIELDS = ["customerName", "phone", "tier", "validUntil", "discount", "agentId", "outlet", "leadId"];
@@ -91,14 +94,14 @@ class QuotationService {
     h.agentId = resolveAssignment(scope, h.agentId);
     const priced = await priceLines(items, h.tier ?? "RETAIL");
     const { lines, subtotal, total } = computeTotals(priced, h.discount || 0);
-    const quotationNo = h.quotationNo || (await nextQuotationNo());
+    const quotationNo = h.quotationNo || (await nextQuotationNo(scope.company));
     return prisma.$transaction(async (tx: any) => {
       const q = await tx.quotation.create({
         data: {
           quotationNo, version: 1, isActive: true, leadId: h.leadId ?? null, customerName: h.customerName, phone: h.phone ?? null, phoneNormalized: normalizePhone(h.phone),
           tier: h.tier ?? "RETAIL", status: "DRAFT", subtotal, discount: h.discount || 0, total,
           validUntil: h.validUntil ? new Date(h.validUntil) : null, agentId: h.agentId ?? null, outlet: h.outlet ?? null,
-          company: h.company ?? "OKASHASMART", createdBy: userId,
+          company: scope.company, createdBy: userId,
         },
       });
       for (const l of lines) await tx.quotationItem.create({ data: lineData(q.id, l) });
@@ -131,7 +134,7 @@ class QuotationService {
   /** Lead -> Quotation. Lead must be quote-ready (Qualified/Quotation/Negotiation/Won). */
   async fromLead(userId: string, leadId: string) {
     const scope = await resolveScope(userId, "quotation");
-    const lead = await prisma.lead.findUnique({ where: { id: leadId } });
+    const lead = await prisma.lead.findFirst({ where: { id: leadId, company: scope.company as any } });
     if (!lead || lead.isDeleted) throw new NotFoundError("Lead");
     if (!["QUALIFIED", "QUOTATION", "NEGOTIATION", "WON"].includes(lead.stage)) {
       throw new AppError(409, `Lead must be Qualified/Quotation/Negotiation/Won to quote (it is ${lead.stage})`);
@@ -141,11 +144,11 @@ class QuotationService {
     if (lead.productId) items.push({ productId: lead.productId, quantity: 1 });
     const priced = await priceLines(items);
     const { lines, subtotal, total } = computeTotals(priced, 0);
-    const quotationNo = await nextQuotationNo();
+    const quotationNo = await nextQuotationNo(scope.company);
     return prisma.$transaction(async (tx: any) => {
       const q = await tx.quotation.create({
         data: { quotationNo, version: 1, isActive: true, leadId: lead.id, customerName: lead.customerName, phone: lead.phone, phoneNormalized: normalizePhone(lead.phone),
-          tier: "RETAIL", status: "DRAFT", subtotal, discount: 0, total, agentId, outlet: lead.outlet, company: "OKASHASMART", createdBy: userId },
+          tier: "RETAIL", status: "DRAFT", subtotal, discount: 0, total, agentId, outlet: lead.outlet, company: scope.company, createdBy: userId },
       });
       for (const l of lines) await tx.quotationItem.create({ data: lineData(q.id, l) });
       return q;

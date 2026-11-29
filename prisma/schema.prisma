@@ -133,7 +133,7 @@ model User {
   employee        Employee?        @relation(fields: [employeeId], references: [id])
   employeeId      String?          @unique
   activityLogs    ActivityLog[]
-  salesAgent      SalesAgent?
+  salesAgents     SalesAgent[]
   createdById     String?          @db.VarChar(36)
   updatedById     String?          @db.VarChar(36)
   deletedById     String?          @db.VarChar(36)
@@ -313,7 +313,7 @@ model Employee {
   managedUnits       Unit[]              @relation("UnitAttendanceManager")
   unitEmployees      UnitEmployee[]
   visitorsReferred   Visitor[]           @relation("VisitorReferredTo")
-  salesAgent         SalesAgent?
+  salesAgents        SalesAgent[]
   probationDecisions ProbationDecision[]
   monthlyRemarks     MonthlyReportRemark[]
   createdById        String?             @db.VarChar(36)
@@ -325,6 +325,22 @@ enum Company {
   SOLARMAX
   POWERHIGHWAY
   OKASHASMART
+}
+
+/// Table-driven company config for the multi-company CRM. `key` holds the Company enum VALUE as a
+/// string (e.g. "OKASHASMART"); the `company` enum column on every CRM table stays the scope key and
+/// joins to this row in code. Adding/enabling a company = a row here (the enum value already exists).
+/// `code` is the short doc-code prefix (OK / SM) used in lead/quote/order/return numbers.
+model CompanyConfig {
+  key               String    @id
+  name              String
+  code              String    @unique
+  partnerApiEnabled Boolean   @default(false) // Partner API (Okasha only)
+  shopifyEnabled    Boolean   @default(false) // Shopify sync (Okasha only)
+  isActive          Boolean   @default(true)
+  sortOrder         Int       @default(0)
+  createdAt         DateTime? @default(now())
+  updatedAt         DateTime? @updatedAt
 }
 
 model Attendance {
@@ -1125,10 +1141,11 @@ enum PaymentType {
 
 model Category {
   id          String    @id @default(uuid())
-  name        String    @unique
+  name        String
   description String?
   sortOrder   Int       @default(0)
   isActive    Boolean   @default(true)
+  company     Company   @default(OKASHASMART)
   products    Product[]
   legacyId    String?   @unique
   createdAt   DateTime? @default(now())
@@ -1139,13 +1156,17 @@ model Category {
   createdById String?   @db.VarChar(36)
   updatedById String?   @db.VarChar(36)
   deletedById String?   @db.VarChar(36)
+
+  @@unique([company, name])
+  @@index([company])
 }
 
 model Brand {
   id          String    @id @default(uuid())
-  name        String    @unique
+  name        String
   categoryId  String?
   isActive    Boolean   @default(true)
+  company     Company   @default(OKASHASMART)
   products    Product[]
   legacyId    String?   @unique
   createdAt   DateTime? @default(now())
@@ -1156,12 +1177,16 @@ model Brand {
   createdById String?   @db.VarChar(36)
   updatedById String?   @db.VarChar(36)
   deletedById String?   @db.VarChar(36)
+
+  @@unique([company, name])
+  @@index([company])
 }
 
 model Product {
   id          String           @id @default(uuid())
-  sku         String           @unique
+  sku         String
   name        String
+  company     Company          @default(OKASHASMART)
   categoryId  String
   category    Category         @relation(fields: [categoryId], references: [id])
   brandId     String?
@@ -1185,8 +1210,10 @@ model Product {
   updatedById String?          @db.VarChar(36)
   deletedById String?          @db.VarChar(36)
 
+  @@unique([company, sku])
   @@index([categoryId])
   @@index([status])
+  @@index([company])
 }
 
 model ProductVariant {
@@ -1238,10 +1265,11 @@ model PriceList {
 
 model Bundle {
   id          String       @id @default(uuid())
-  name        String       @unique
+  name        String
   description String?
   price       Int?
   isActive    Boolean      @default(true)
+  company     Company      @default(OKASHASMART)
   items       BundleItem[]
   legacyId    String?      @unique
   createdAt   DateTime?    @default(now())
@@ -1252,6 +1280,9 @@ model Bundle {
   createdById String?      @db.VarChar(36)
   updatedById String?      @db.VarChar(36)
   deletedById String?      @db.VarChar(36)
+
+  @@unique([company, name])
+  @@index([company])
 }
 
 model BundleItem {
@@ -1266,10 +1297,10 @@ model BundleItem {
 
 model SalesAgent {
   id            String       @id @default(uuid())
-  agentCode     String       @unique
-  employeeId    String       @unique
+  agentCode     String
+  employeeId    String
   employee      Employee     @relation(fields: [employeeId], references: [id])
-  userId        String?      @unique
+  userId        String?
   user          User?        @relation(fields: [userId], references: [id])
   outlet        String?
   teamLeadId    String?
@@ -1289,6 +1320,12 @@ model SalesAgent {
   createdById   String?      @db.VarChar(36)
   updatedById   String?      @db.VarChar(36)
   deletedById   String?      @db.VarChar(36)
+
+  // Multi-company: a user/employee can be an agent in EACH company, so these are unique per company.
+  @@unique([company, agentCode])
+  @@unique([company, employeeId])
+  @@unique([company, userId])
+  @@index([company])
 }
 
 model Lead {
@@ -1554,6 +1591,7 @@ model SalesReturn {
   @@index([agentId])
   @@index([reportedAt])
   @@index([phoneNormalized])
+  @@index([company])
 }
 
 model ReturnItem {

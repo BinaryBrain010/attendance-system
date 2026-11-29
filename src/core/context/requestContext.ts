@@ -23,6 +23,10 @@ export interface RequestContext {
   // (so scope and data behave exactly as that user), while these carry the real admin + session id.
   impersonatorId?: string | null;
   impersonationId?: string | null;
+  // Multi-company CRM: the company the caller selected for this request (X-Company-Id), already
+  // validated against their allowed companies by the resolveCompany middleware. CRM services read it
+  // via getCompany() and filter/stamp every query — the body is never trusted for company.
+  company?: string | null;
 }
 
 const als = new AsyncLocalStorage<RequestContext>();
@@ -48,6 +52,18 @@ export function getImpersonatorId(): string | null {
 export function getImpersonationId(): string | null {
   const s = als.getStore();
   return s && s.impersonationId ? s.impersonationId : null;
+}
+
+/** The CRM company selected for this request (set by resolveCompany middleware), or null. */
+export function getCompany(): string | null {
+  const s = als.getStore();
+  return s && s.company ? s.company : null;
+}
+
+/** Set the resolved company on the live request context (called by resolveCompany after validation). */
+export function setCompany(company: string | null): void {
+  const s = als.getStore();
+  if (s) s.company = company;
 }
 
 export function runWithContext<T>(ctx: RequestContext, fn: () => T): T {

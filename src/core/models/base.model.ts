@@ -172,7 +172,8 @@ const prisma = audited.$extends({
         searchTerm: string | string[],
         columns: string[],
         pageNumber: number = 1,
-        pageSize: number = 10
+        pageSize: number = 10,
+        extra: Record<string, any> = {} // optional scope filter (e.g. { company }) merged into the where
       ) {
         const searchTermsArray = Array.isArray(searchTerm)
           ? searchTerm
@@ -205,6 +206,7 @@ const prisma = audited.$extends({
           this.findMany({
             where: {
               isDeleted: null,
+              ...extra,
               ...mainCondition,
             },
             skip: offset,
@@ -213,6 +215,7 @@ const prisma = audited.$extends({
           this.count({
             where: {
               isDeleted: null,
+              ...extra,
               ...mainCondition,
             },
           }),
@@ -256,7 +259,12 @@ const prisma = audited.$extends({
         return updatedItem;
       },
 
-      async gpFindById(this: any, id: string) {
+      async gpFindById(this: any, id: string, extra: Record<string, any> = {}) {
+        // With an extra scope filter (e.g. { company }) the id is no longer the sole key, so use
+        // findFirst; otherwise keep the original findUnique behaviour.
+        if (Object.keys(extra).length) {
+          return this.findFirst({ where: { id, isDeleted: null, ...extra } });
+        }
         const data = await this.findUnique({
           where: {
             id: id,
@@ -266,21 +274,23 @@ const prisma = audited.$extends({
         return data;
       },
 
-      async gpCount(this: any) {
+      async gpCount(this: any, extra: Record<string, any> = {}) {
         const count = await this.count({
           where: {
             isDeleted: null,
+            ...extra,
           },
         });
         return count;
       },
-      
-      async gpPgFindMany(this: any, page: number, pageSize: number) {
+
+      async gpPgFindMany(this: any, page: number, pageSize: number, extra: Record<string, any> = {}) {
         const size = Math.min(Math.max(1, Number(pageSize) || 10), 100); // hard max take 100
         const skip = (Math.max(1, Number(page) || 1) - 1) * size;
         const data = await this.findMany({
           where: {
             isDeleted: null,
+            ...extra,
           },
           take: size,
           skip: skip,
@@ -289,6 +299,7 @@ const prisma = audited.$extends({
         const totalSize = await this.count({
           where: {
             isDeleted: null,
+            ...extra,
           },
         });
 
@@ -320,10 +331,10 @@ const prisma = audited.$extends({
         return { data, totalSize };
       },
 
-      async gpFindMany(this: any) {
+      async gpFindMany(this: any, extra: Record<string, any> = {}) {
         // Page internally instead of a flat take cap, so a generic "all" path never silently
         // truncates real data (prod has 11k+ rows in some tables). Blobs are excluded by the hook.
-        return pageAllFindMany(this, { where: { isDeleted: null } }, "gpFindMany");
+        return pageAllFindMany(this, { where: { isDeleted: null, ...extra } }, "gpFindMany");
       },
 
       async gpFilter(

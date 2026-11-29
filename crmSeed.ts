@@ -164,7 +164,7 @@ async function seedFeatures() {
 async function seedCatalogue() {
   // Clear prior seeded catalogue (OKS-* products) so re-running with new SKUs/prices does not
   // duplicate. Only touches seeded products; real Shopify-imported SKUs (e.g. S31870) are left alone.
-  const starter = await prisma.bundle.findUnique({ where: { name: "Starter Home Automation Kit" }, select: { id: true } });
+  const starter = await prisma.bundle.findFirst({ where: { name: "Starter Home Automation Kit", company: "OKASHASMART" }, select: { id: true } });
   if (starter) {
     await prisma.bundleItem.deleteMany({ where: { bundleId: starter.id } });
     await prisma.bundle.delete({ where: { id: starter.id } });
@@ -181,7 +181,7 @@ async function seedCatalogue() {
   const catId: Record<string, string> = {};
   for (let i = 0; i < CATEGORIES.length; i++) {
     const c = await prisma.category.upsert({
-      where: { name: CATEGORIES[i] },
+      where: { company_name: { company: "OKASHASMART", name: CATEGORIES[i] } },
       update: { sortOrder: i, isDeleted: null },
       create: { name: CATEGORIES[i], sortOrder: i },
     });
@@ -258,7 +258,7 @@ async function seedAgents() {
       const user = strong[0].userId ? { id: strong[0].userId, username: strong[0].username! }
         : await prisma.user.findFirst({ where: { employeeId: empId, isDeleted: null }, select: { id: true, username: true } });
       await prisma.salesAgent.upsert({
-        where: { agentCode: a.code },
+        where: { company_agentCode: { company: "OKASHASMART", agentCode: a.code } },
         update: { employeeId: empId, userId: user?.id ?? null, isDeleted: null },
         create: { agentCode: a.code, employeeId: empId, userId: user?.id ?? null, scope: "OWN", company: "OKASHASMART" },
       });
