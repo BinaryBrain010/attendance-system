@@ -459,6 +459,8 @@ class UserRoutes {
     // Link / unlink a login to an employee, and list employees with no login (for the picker).
     this.router.post('/linkEmployee', this.controller.linkEmployee.bind(this.controller));
     this.router.post('/unlinkedEmployees', this.controller.unlinkedEmployees.bind(this.controller));
+    // Create a login for an existing employee (employee detail "Create login"). Gated user.create.*.
+    this.router.post('/createEmployeeLogin', this.controller.createEmployeeLogin.bind(this.controller));
 
     // Impersonation ("login as user"): start (admin, user.impersonate.*) and exit (the impersonated
     // session closes itself via its token claim).

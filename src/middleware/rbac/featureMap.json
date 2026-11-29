@@ -2659,6 +2659,11 @@
     "feature": "user.create.*",
     "kind": "create"
   },
+  "POST /user/createEmployeeLogin": {
+    "access": "feature",
+    "feature": "user.create.*",
+    "kind": "create"
+  },
   "POST /user/delete": {
     "access": "feature",
     "feature": "user.delete.*",

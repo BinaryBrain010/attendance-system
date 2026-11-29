@@ -82,14 +82,21 @@ export async function createUserForEmployee(employeeId: string, name: string, su
   const byEmployee = await prisma.user.findFirst({ where: { employeeId, isDeleted: null }, select: { id: true, username: true } });
   if (byEmployee) { await addToEmployeesGroup(byEmployee.id); return { userId: byEmployee.id, username: byEmployee.username, tempPassword: null, created: false, linked: true }; }
 
-  // 2) The exact email exists but is unlinked → adopt it (link + group), keep its password.
+  // 2) The exact email exists, is NOT soft-deleted and is unlinked → adopt it (link + group), keep its
+  //    password. A soft-deleted row with this username is skipped here (it still owns the username, so
+  //    step 3's dedupe loop moves past it to firstname_lastname1@phw).
   const base = generateUsername(name, surname);
-  const exact = await prisma.user.findUnique({ where: { username: base }, select: { id: true, employeeId: true } });
-  if (exact && !exact.employeeId) {
+  const exact = await prisma.user.findUnique({ where: { username: base }, select: { id: true, employeeId: true, isDeleted: true } });
+  if (exact && !exact.isDeleted && !exact.employeeId) {
     await prisma.user.update({ where: { id: exact.id }, data: { employeeId } as any });
     await addToEmployeesGroup(exact.id);
     return { userId: exact.id, username: base, tempPassword: null, created: false, linked: true };
   }
+
+  // A previously soft-deleted login may still occupy this employee's unique employeeId slot (soft-delete
+  // does not clear it). Detach it so a fresh login can be created; the dead row keeps its history and just
+  // loses the stale employee pointer. Without this, the create below fails on the unique constraint (P2002).
+  await prisma.user.updateMany({ where: { employeeId, isDeleted: { not: null } }, data: { employeeId: null } });
 
   // 3) Create a fresh account with a unique email + temp password.
   let finalUsername = base; let counter = 1;

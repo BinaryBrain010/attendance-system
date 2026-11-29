@@ -315,6 +315,24 @@ class UserController extends BaseController<UserService> {
     });
   }
 
+  /** Create a login for an existing employee (the "Create login" action on the employee detail page).
+   *  Body: { employeeId }. Gated user.create.*. Returns { username, tempPassword, created, linked }; the
+   *  temp password is returned to the caller but NEVER logged (kept out of the activity metadata). */
+  async createEmployeeLogin(req: Request, res: Response) {
+    const employeeId = req.body?.employeeId ?? req.body?.id;
+    const callerId = (req as any).userId || AuthHelper.getUserIdFromHeader(req) || undefined;
+    const operation = async () => {
+      const r = await this.service.createEmployeeLogin(employeeId, callerId);
+      return { username: r.username, tempPassword: r.tempPassword, created: r.created, linked: r.linked };
+    };
+    await this.handleRequest(operation, res, {
+      successMessage: "Login ready for employee",
+      // Metadata records WHAT happened, never the password.
+      logActivity: { action: "CREATE", entityType: "User", entityId: employeeId, description: `Created/linked login for employee ${employeeId}`, metadata: { employeeId } },
+      req,
+    });
+  }
+
   /** Employees with no linked login (for the user form's "Linked employee" picker). Body: { includeId? }. */
   async unlinkedEmployees(req: Request, res: Response) {
     const includeId = req.body?.includeId ?? null;
