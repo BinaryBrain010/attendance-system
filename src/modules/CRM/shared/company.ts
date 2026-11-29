@@ -36,10 +36,11 @@ export function isCrmPath(baseUrl: string | undefined): boolean {
   return CRM_PREFIXES.has(p);
 }
 
-/** Active company keys (ordered), e.g. ["OKASHASMART","SOLARMAX"]. */
+/** Active company keys (ordered), e.g. ["OKASHASMART","SOLARMAX"]. Falls back to Okasha Smart when the
+ *  CompanyConfig table is empty (e.g. the seed has not run yet) so CRM never hard-fails on deploy. */
 export async function activeCompanies(): Promise<string[]> {
   const rows = await prisma.companyConfig.findMany({ where: { isActive: true }, orderBy: { sortOrder: "asc" }, select: { key: true } });
-  return rows.map((r) => r.key);
+  return rows.length ? rows.map((r) => r.key) : ["OKASHASMART"];
 }
 
 /** The company keys the user may act in. God -> all active. */
