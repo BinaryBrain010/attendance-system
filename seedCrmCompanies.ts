@@ -6,10 +6,13 @@
  *      Okasha Smart (OK) — partner API + Shopify enabled; SolarMax (SM); PowerHighway (PH, inactive).
  * 2. AppFeatures crm.company.* / crm.company.okasha.* / crm.company.solarmax.* / crm.company.powerhighway.*
  * 3. Grants (added to the role's existing list; nothing removed):
- *      Admin, Executives                 -> both companies (okasha + solarmax)
- *      Sales Manager, Sales Agent, Order Ops -> okasha (the existing Okasha CRM roles)
- *    Sales agents also get a company implicitly from their SalesAgent record; these feature grants
- *    cover managers/ops who have no agent row.
+ *      Admin, Executives     -> both companies (okasha + solarmax)
+ *      Sales Manager         -> okasha only (the Okasha sales team; a SolarMax manager is handled by a
+ *                               SolarMax agent record or an explicit crm.company.solarmax.* grant)
+ *      Order Ops             -> okasha (ops process Okasha orders and may have no agent row)
+ *    NOTE: the Sales Agent role gets NO crm.company.* feature on purpose — an agent's company comes
+ *    ONLY from their active SalesAgent record(s). These feature grants exist only for non-agent roles
+ *    (managers / ops / admins / executives) that have no agent row to derive a company from.
  *
  *   npx ts-node seedCrmCompanies.ts [--dry-run] [--allow-remote]
  */
@@ -44,8 +47,8 @@ const GRANTS: Record<string, string[]> = {
   Admin: [OKASHA, SOLARMAX],
   Executives: [OKASHA, SOLARMAX],
   "Sales Manager": [OKASHA],
-  "Sales Agent": [OKASHA],
   "Order Ops": [OKASHA],
+  // "Sales Agent" is intentionally omitted — agents get their company from their SalesAgent record.
 };
 
 async function main() {

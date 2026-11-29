@@ -18,6 +18,7 @@ import fs from "fs";
 import prisma from "../src/core/models/base.model";
 import { http, mintTokenFor } from "./lib";
 import { purgeQaEmployees } from "./qaPurge";
+import { normalizePhone } from "../src/modules/CRM/shared/phone";
 
 const TAG = `QA_CRMCO_${Date.now()}`;
 let pass = 0, fail = 0;
@@ -108,6 +109,15 @@ async function main() {
     check("okasha customers EXCLUDE the solarmax customer", !okCustomers.some((c: any) => String(c.name || "").includes("SM Cust")));
     const smCustomers = (await http("POST", "/crmReport/customers", { token: sm.token, company: "SOLARMAX", body: {} })).json?.data?.customers || [];
     check("solarmax customers EXCLUDE the okasha customer", !smCustomers.some((c: any) => String(c.name || "").includes("OK Cust")));
+
+    out("\n-- customer status is computed PER COMPANY (same phone, different status) --");
+    const SHARED = "0300-777-8899"; const pn = normalizePhone(SHARED);
+    await prisma.lead.create({ data: { customerName: `${TAG} Shared OK`, phone: SHARED, phoneNormalized: pn, stage: "WON", company: "OKASHASMART" } as any });
+    await prisma.lead.create({ data: { customerName: `${TAG} Shared SM`, phone: SHARED, phoneNormalized: pn, stage: "NEW", company: "SOLARMAX" } as any });
+    const okStatus = (await http("POST", "/crmReport/customerStatus", { token: ok.token, company: "OKASHASMART", body: { phone: SHARED } })).json?.data?.status;
+    const smStatus = (await http("POST", "/crmReport/customerStatus", { token: sm.token, company: "SOLARMAX", body: { phone: SHARED } })).json?.data?.status;
+    check("same phone -> CUSTOMER in Okasha (WON lead)", okStatus === "CUSTOMER", `okStatus=${okStatus}`);
+    check("same phone -> PROSPECT in SolarMax (only NEW lead)", smStatus === "PROSPECT", `smStatus=${smStatus}`);
 
     out("\n-- DB rows carry the right company --");
     check("solarmax lead row company=SOLARMAX", ((await prisma.lead.findUnique({ where: { id: smLeadId } })) as any)?.company === "SOLARMAX");

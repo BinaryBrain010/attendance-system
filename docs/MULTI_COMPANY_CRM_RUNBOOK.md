@@ -37,9 +37,19 @@ npm run build                  # tsc -> compiled JS in place (prod runs the comp
 npx ts-node seedCrmCompanies.ts --dry-run --allow-remote   # preview
 npx ts-node seedCrmCompanies.ts --allow-remote             # apply
 ```
-Creates the `CompanyConfig` rows (Okasha Smart = `OK`, SolarMax = `SM`, PowerHighway = `PH` inactive),
-the `crm.company.*` features, and grants: **Admin + Executives → both companies**, **Sales Manager /
-Sales Agent / Order Ops → Okasha**. Nothing is removed. (`Executives` role is skipped if it doesn't exist.)
+Creates the `CompanyConfig` rows (Okasha Smart = `OK`, SolarMax = `SM`, PowerHighway = `PH` inactive)
+and the `crm.company.*` features, then grants exactly (added to the role's existing list; nothing removed):
+
+| Role | Granted `crm.company.*` features |
+|---|---|
+| Admin | `crm.company.okasha.*`, `crm.company.solarmax.*` |
+| Executives | `crm.company.okasha.*`, `crm.company.solarmax.*` (skipped if the role doesn't exist) |
+| Sales Manager | `crm.company.okasha.*` (Okasha only — a SolarMax manager gets a SolarMax agent record or an explicit `crm.company.solarmax.*` grant) |
+| Order Ops | `crm.company.okasha.*` |
+| **Sales Agent** | **none — on purpose.** An agent's company comes only from their active `SalesAgent` record(s). |
+
+Company features exist only for **non-agent** roles (managers / ops / admins / executives) that have no
+agent row to derive a company from.
 
 ## 4. Backfill — claim existing rows for Okasha (auditable; dry-run first)
 ```bash
@@ -95,6 +105,30 @@ SolarMax. (Partner API and Shopify sync remain Okasha-only.)
 - The switcher shows both companies for Admin; switching reloads the data.
 - A new SolarMax lead gets an `SM-LD-####` code; a new Okasha lead gets `OK-LD-####`.
 - Reports/exports while on SolarMax are SolarMax-only; export filenames include the company.
+
+## Removing the legacy Okasha fallback (optional, later hardening)
+
+`allowedCompanies()` has a fallback: a CRM-capable user with **no** agent record **and no** `crm.company.*`
+feature defaults to the primary company (Okasha) so legacy single-company logins never break. It is a
+safety net, not a feature — to remove it later and make company access fully explicit:
+
+1. **Find who would be affected.** Run this check (read-only) — it lists CRM-capable users with no agent
+   record and no company feature (the ones the fallback currently carries):
+   ```sql
+   -- pseudo: users holding any crm.* (non-company) feature, with no active SalesAgent row and no
+   -- crm.company.* feature. In practice this is empty today: the only role without a company feature is
+   -- "Sales Agent", and every Sales Agent has an agent record (so they resolve via the record, not the
+   -- fallback). Front-desk/lead-creator logins, if any, show up here.
+   ```
+   Today the only fallback-reliant role is **Sales Agent**, and its users all have agent records, so
+   nobody actually hits the fallback. Confirm that before removing it.
+2. **Guarantee every Sales Agent has an active `SalesAgent` record** (they should). Any genuinely
+   agent-less CRM login that must keep access should be given an explicit grant instead — on its OWN
+   (non-agent) role, e.g. a front-desk role: `crm.company.okasha.*`. **Do not** grant it to the Sales
+   Agent role (agents derive company from their record by design).
+3. Once (1) is empty and (2) is done, delete the fallback branch in
+   `src/modules/CRM/shared/company.ts` (`if (explicit.length === 0 && active.length) return [active[0]]`)
+   and the empty-config fallback in `activeCompanies()` if desired.
 
 ## Rollback
 - Admin/backend: redeploy the previous build; the new columns/tables are additive and can stay.
