@@ -54,7 +54,10 @@
     "qa:attendanceapproval": "ts-node qa/attendanceApproval.ts",
     "qa:crmcompany": "ts-node qa/crmCompany.ts",
     "qa:loginaudit": "ts-node diagnoseEmployeeLogins.ts",
-    "qa:bulkreset": "ts-node qa/bulkReset.ts"
+    "qa:bulkreset": "ts-node qa/bulkReset.ts",
+    "qa:halfdaypunch": "ts-node qa/halfDayPunch.ts",
+    "qa:cronday": "ts-node qa/cronDayBoundary.ts",
+    "repair-halfday-punches": "ts-node repairHalfDayPunches.ts"
   },
   "author": "ahad",
   "license": "ISC",

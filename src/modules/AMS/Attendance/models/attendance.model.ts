@@ -430,17 +430,15 @@ const attendanceModel = prisma.$extends({
         
             // If checkOut already exists, update the attendance if needed
             if (attendanceFields.status && attendanceFields.status !== existingAttendance.status) {
-              const clearTimes = shouldClearTimes(attendanceFields.status);
+              // A status change (incl. ABSENT / ON_LEAVE / HALF_DAY) NEVER clears an existing punch —
+              // it changes status only and keeps checkIn/checkOut. Only a direct edit or an approved
+              // request (via gpUpdate's clearCheckIn/clearCheckOut) may remove a stored time.
               const updatedAttendance = await tx.attendance.update({
                 where: { id: existingAttendance.id },
                 data: {
                   status: attendanceFields.status,
-                  checkIn: clearTimes
-                    ? null
-                    : attendanceFields.checkIn || existingAttendance.checkIn,
-                  checkOut: clearTimes
-                    ? null
-                    : attendanceFields.checkOut || existingAttendance.checkOut,
+                  checkIn: attendanceFields.checkIn || existingAttendance.checkIn,
+                  checkOut: attendanceFields.checkOut || existingAttendance.checkOut,
                   comment: attendanceFields.comment || existingAttendance.comment || '',
                   location: attendanceFields.location || existingAttendance.location,
                   updatedBy: updatedByUserId || null,
@@ -1299,7 +1297,11 @@ ORDER BY
       },
 
       async gpUpdate(this: any, updateId: string, data: any) {
-        const { updatedByUserId, createLeaveRequest, leaveType, leaveReason, ...remainingData } = data;
+        // `clearCheckIn` / `clearCheckOut` are the ONLY way to null an existing punch. They are set by
+        // the direct attendance-edit path and the approved attendance-request apply path. Any other
+        // flow (status/comment re-marks from the kiosk, bulk, etc.) that sends checkIn/checkOut = null
+        // must NOT wipe a stored punch — see the preservation block below.
+        const { updatedByUserId, createLeaveRequest, leaveType, leaveReason, clearCheckIn, clearCheckOut, ...remainingData } = data;
 
         // Get current state before update for audit trail
         const currentAttendance = await prisma.attendance.findUnique({
@@ -1347,6 +1349,22 @@ ORDER BY
         }
         if (updateData.location === undefined || updateData.location === null || updateData.location === '') {
           delete updateData.location;
+        }
+
+        // Punch times: a null / missing / empty checkIn or checkOut PRESERVES the stored value (it is
+        // dropped from the update). A time is cleared ONLY when the caller explicitly asks via
+        // clearCheckIn / clearCheckOut (direct edit or approved request). A concrete non-null value
+        // still updates the time as before. This is the core fix for punches vanishing when a status /
+        // comment re-mark carried null times.
+        if (clearCheckIn === true) {
+          updateData.checkIn = null;
+        } else if (updateData.checkIn === undefined || updateData.checkIn === null || updateData.checkIn === '') {
+          delete updateData.checkIn;
+        }
+        if (clearCheckOut === true) {
+          updateData.checkOut = null;
+        } else if (updateData.checkOut === undefined || updateData.checkOut === null || updateData.checkOut === '') {
+          delete updateData.checkOut;
         }
 
         // Update the attendance data
