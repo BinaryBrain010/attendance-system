@@ -8,31 +8,10 @@ import {
   ScheduleParent,
   ScheduleStatus,
 } from "@prisma/client";
-import { toZonedTime, formatInTimeZone } from "date-fns-tz";
 import AttendanceService from "../services/attendnace.service";
-import { getCurrentTimeInPST } from "../../../../helper/date.helper";
 import { runAsSystem } from "../../../../core/context/requestContext";
 import logger from "../../../../core/logger/logger";
-
-// Pakistan timezone constant
-const PAKISTAN_TIMEZONE = 'Asia/Karachi';
-
-// Helper function to check if a date is Sunday in Pakistan timezone
-function isSunday(date: Date): boolean {
-  const pakistanDate = toZonedTime(date, PAKISTAN_TIMEZONE);
-  // getDay() returns 0 for Sunday, 1 for Monday, etc.
-  return pakistanDate.getDay() === 0;
-}
-
-// Helper function to get start of day in Pakistan timezone, then convert to UTC for database query
-function getStartOfDayPakistan(date: Date): Date {
-  const year = parseInt(formatInTimeZone(date, PAKISTAN_TIMEZONE, 'yyyy'));
-  const month = parseInt(formatInTimeZone(date, PAKISTAN_TIMEZONE, 'MM')) - 1;
-  const day = parseInt(formatInTimeZone(date, PAKISTAN_TIMEZONE, 'dd'));
-  const pakistanMidnight = new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
-  pakistanMidnight.setUTCHours(pakistanMidnight.getUTCHours() - 5);
-  return pakistanMidnight;
-}
+import { getStartOfDayPakistan, getPakistanHourMinute, isSundayPakistan as isSunday } from "./cronTime";
 
 class AttendanceSchedulerHelper {
   private service: AttendanceScheduleService = new AttendanceScheduleService();
@@ -57,15 +36,17 @@ class AttendanceSchedulerHelper {
   }
 
   private async absentMarking() {
-    const now = getCurrentTimeInPST();
-    const todayDate = getStartOfDayPakistan(now); // Start of the day in Pakistan timezone
+    // Use the REAL instant and derive the Pakistan day / wall-clock explicitly (Asia/Karachi), never
+    // the server's local timezone. getCurrentTimeInPST() parsed a PKT string as server-local time,
+    // which on the UTC-5 prod box pushed the computed PKT day across midnight near 23:55.
+    const now = new Date();
+    const todayDate = getStartOfDayPakistan(now); // Start of the Pakistan day (correct on any server TZ)
 
     try {
       const { default: SystemConfigService } = await import('../../SystemConfig/services/systemConfig.service');
       const { getShiftEndForAbsentCheck } = await import('../../SystemConfig/helper/attendanceStatus.helper');
       const { hour: configHour, minute: configMinute } = await SystemConfigService.getAbsentMarkingTime();
-      const hour = now.getHours();
-      const minutes = now.getMinutes();
+      const { hour, minute: minutes } = getPakistanHourMinute(now);
       const absentsMarked =
         await this.attendanceSchedulerService.isTodaysAttendanceMarked();
 
