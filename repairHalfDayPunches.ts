@@ -109,8 +109,13 @@ async function main() {
       }
     };
 
-    if (c.ci === null) plan("checkIn", ["ci_b", "ci_a"], "earliest");
-    if (c.co === null) plan("checkOut", ["co_b", "co_a"], "latest");
+    // Only repair a field that THIS row actually lost — the audit shows it going from a non-null value
+    // to null. A field that was simply never set (e.g. a half-day with only a check-in and no checkout)
+    // never lost anything, so it is not a candidate and is not flagged for manual review.
+    const ciWiped = audits.some((a) => a.ci_b !== null && a.ci_a === null);
+    const coWiped = audits.some((a) => a.co_b !== null && a.co_a === null);
+    if (c.ci === null && ciWiped) plan("checkIn", ["ci_b", "ci_a"], "earliest");
+    if (c.co === null && coWiped) plan("checkOut", ["co_b", "co_a"], "latest");
   }
 
   // Write the restore CSV + a separate manual-review CSV.
