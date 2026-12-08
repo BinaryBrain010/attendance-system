@@ -77,10 +77,34 @@ export type EmployeeUserResult = { userId: string; username: string; tempPasswor
  * number), a generated temp password, mustChangePassword=true, and membership of the Employees group.
  * Returns the temp password ONLY when a new account was created (shown once to the creator).
  */
+/**
+ * Keep SalesAgent.userId in step with the employee's LIVE login. An agent's login is the active
+ * (non-deleted) User linked to the agent's employee; because an agent can be created BEFORE that user
+ * exists, the stored userId drifts to null and the agent shows "No login" forever. Call this whenever
+ * a user is created/linked for an employee (and the backfill uses it) so the agent re-syncs. Sets
+ * userId on every non-deleted agent of the employee (one per company). `userId` first frees that id
+ * from any agent that still holds it (incl. soft-deleted rows, which keep their slot) so the assign
+ * cannot clash on @@unique([company, userId]); a null userId just clears the employee's agents.
+ */
+export async function syncAgentLoginForEmployee(employeeId: string, userId: string | null): Promise<void> {
+  if (!employeeId) return;
+  try {
+    if (userId) {
+      await prisma.salesAgent.updateMany({ where: { userId }, data: { userId: null } });
+      await prisma.salesAgent.updateMany({ where: { employeeId, isDeleted: null }, data: { userId } });
+    } else {
+      await prisma.salesAgent.updateMany({ where: { employeeId, isDeleted: null }, data: { userId: null } });
+    }
+  } catch (e: any) {
+    // Never let an agent re-sync break user creation; log and move on.
+    console.error("syncAgentLoginForEmployee failed:", e?.message || e);
+  }
+}
+
 export async function createUserForEmployee(employeeId: string, name: string, surname: string, _contactNo?: string): Promise<EmployeeUserResult> {
   // 1) Already linked to this employee → just ensure group membership.
   const byEmployee = await prisma.user.findFirst({ where: { employeeId, isDeleted: null }, select: { id: true, username: true } });
-  if (byEmployee) { await addToEmployeesGroup(byEmployee.id); return { userId: byEmployee.id, username: byEmployee.username, tempPassword: null, created: false, linked: true }; }
+  if (byEmployee) { await addToEmployeesGroup(byEmployee.id); await syncAgentLoginForEmployee(employeeId, byEmployee.id); return { userId: byEmployee.id, username: byEmployee.username, tempPassword: null, created: false, linked: true }; }
 
   // 2) The exact email exists, is NOT soft-deleted and is unlinked → adopt it (link + group), keep its
   //    password. A soft-deleted row with this username is skipped here (it still owns the username, so
@@ -90,6 +114,7 @@ export async function createUserForEmployee(employeeId: string, name: string, su
   if (exact && !exact.isDeleted && !exact.employeeId) {
     await prisma.user.update({ where: { id: exact.id }, data: { employeeId } as any });
     await addToEmployeesGroup(exact.id);
+    await syncAgentLoginForEmployee(employeeId, exact.id);
     return { userId: exact.id, username: base, tempPassword: null, created: false, linked: true };
   }
 
@@ -108,6 +133,7 @@ export async function createUserForEmployee(employeeId: string, name: string, su
   // carry it to prod). Never log the password.
   await prisma.$executeRawUnsafe(`UPDATE "User" SET "mustChangePassword" = true WHERE id = $1`, createdUser.id);
   await addToEmployeesGroup(createdUser.id);
+  await syncAgentLoginForEmployee(employeeId, createdUser.id);
   return { userId: createdUser.id, username: finalUsername, tempPassword, created: true, linked: false };
 }
 

@@ -15,6 +15,7 @@
     "update-employee-codes": "ts-node updateEmployeeCodes.ts",
     "preview-employee-codes": "ts-node updateEmployeeCodes.ts --preview",
     "delete-orphaned-users": "ts-node deleteOrphanedUsers.ts",
+    "backfill-agent-logins": "ts-node backfillAgentLogins.ts",
     "setup-office-employees": "ts-node setupOfficeEmployees.ts",
     "import-reception-visitors": "ts-node importReceptionVisitors.ts",
     "preview-reception-visitors": "ts-node importReceptionVisitors.ts --preview",

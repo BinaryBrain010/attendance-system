@@ -98,6 +98,22 @@ async function dropQaWorld() {
   }
   await prisma.salesAgent.deleteMany({ where: { agentCode: { startsWith: QA_AGCODE } } }).catch(() => {});
   await prisma.user.deleteMany({ where: { username: { startsWith: QA_U } } }).catch(() => {});
+  // Logins AUTO-CREATED for QA employees (createEmployeeLogin path) carry a generated username, not the
+  // QA_U prefix; remove them (and their memberships) before the employee delete so the FK holds.
+  const qaEmps = await prisma.employee.findMany({ where: { code: { startsWith: QA_EMPCODE } }, select: { id: true } });
+  const qaEmpIds = qaEmps.map((e) => e.id);
+  if (qaEmpIds.length) {
+    const linked = await prisma.user.findMany({ where: { employeeId: { in: qaEmpIds } }, select: { id: true } });
+    const luids = linked.map((u) => u.id);
+    if (luids.length) {
+      await prisma.userGroup.deleteMany({ where: { userId: { in: luids } } }).catch(() => {});
+      await prisma.userRole.deleteMany({ where: { userId: { in: luids } } }).catch(() => {});
+      await prisma.featurePermission.deleteMany({ where: { parentType: "User", parentId: { in: luids } } }).catch(() => {});
+      await prisma.loggedInUsers.deleteMany({ where: { userId: { in: luids } } }).catch(() => {});
+      await prisma.activityLog.deleteMany({ where: { userId: { in: luids } } }).catch(() => {});
+      await prisma.user.deleteMany({ where: { id: { in: luids } } }).catch(() => {});
+    }
+  }
   await prisma.employee.deleteMany({ where: { code: { startsWith: QA_EMPCODE } } }).catch(() => {});
 }
 
@@ -246,6 +262,21 @@ async function main() {
     check("unlink -> 200", unlink.status === 200);
     const agUn = await prisma.salesAgent.findUnique({ where: { id: agentS.id }, select: { userId: true } });
     check("unlink clears agent.userId", agUn?.userId === null, `got ${agUn?.userId}`);
+  }
+
+  console.log("\n[crm] ===== #1b createEmployeeLogin syncs SalesAgent.userId (agent created before the login) =====");
+  {
+    const GOD = "58c55d6a-910c-46f8-a422-4604bea6cd15";
+    const godTok = mintTokenFor(GOD);
+    // An agent whose employee has NO login yet -> previously stayed "No login" even after the
+    // employee got a user (the SM009 bug). The login must re-sync onto the agent.
+    const empL = await mkEmp("AGLOGIN", "QA Login Later");
+    const agentL = await prisma.salesAgent.create({ data: { agentCode: `${QA_AGCODE}AGLOGIN`, employeeId: empL.id, userId: null, scope: "OWN", company: "OKASHASMART" } });
+    const made = await api("POST", "/user/createEmployeeLogin", godTok, { employeeId: empL.id });
+    check("createEmployeeLogin -> 2xx", made.status >= 200 && made.status < 300, `status ${made.status}`);
+    const newUser = await prisma.user.findFirst({ where: { employeeId: empL.id, isDeleted: null }, select: { id: true } });
+    const agL = await prisma.salesAgent.findUnique({ where: { id: agentL.id }, select: { userId: true } });
+    check("agent.userId synced to the new employee login (no longer 'No login')", !!newUser && agL?.userId === newUser.id, `agent ${agL?.userId} user ${newUser?.id}`);
   }
 
   console.log("\n[crm] ===== scope: getById out-of-scope -> 403 =====");
