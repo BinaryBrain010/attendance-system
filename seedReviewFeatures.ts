@@ -29,6 +29,9 @@ const FEATURES: F[] = [
   ["crm.lead.review.*", "crm.lead.*", "Lead Review (flag & send back)"],
   // Access control (3b)
   ["user.suspend.*", "user.*", "Suspend / Reactivate user"],
+  // Bulk password reset (Access Control > Users). EXPLICIT grant: NOT implied by user.* (mirrors
+  // attendance.update.direct.*). Seed to Admin only via the permission editor.
+  ["user.password.bulkReset.*", "user.*", "Bulk reset passwords"],
   // Frontdesk per-unit visibility (6c): holders see visitors from all units; others see only theirs.
   ["visitor.viewAll.unit.*", "visitor.*", "See visitors from all units (not just own unit)"],
   // HOTFIX 2026-10-23: AMS/Quick-Mark unit scoping bypass. Holders see every unit's employees +

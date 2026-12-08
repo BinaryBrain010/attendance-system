@@ -2639,6 +2639,16 @@
     "feature": "unit.update.*",
     "kind": "update"
   },
+  "POST /user/bulkResetPassword": {
+    "access": "feature",
+    "feature": "user.password.bulkReset.*",
+    "kind": "update"
+  },
+  "POST /user/bulkResolve": {
+    "access": "feature",
+    "feature": "user.password.bulkReset.*",
+    "kind": "read"
+  },
   "POST /user/changePassword": {
     "access": "self",
     "feature": "(own account)",

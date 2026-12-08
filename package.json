@@ -52,7 +52,8 @@
     "qa:facecapture": "ts-node qa/faceCapture.ts",
     "qa:attendanceapproval": "ts-node qa/attendanceApproval.ts",
     "qa:crmcompany": "ts-node qa/crmCompany.ts",
-    "qa:loginaudit": "ts-node diagnoseEmployeeLogins.ts"
+    "qa:loginaudit": "ts-node diagnoseEmployeeLogins.ts",
+    "qa:bulkreset": "ts-node qa/bulkReset.ts"
   },
   "author": "ahad",
   "license": "ISC",

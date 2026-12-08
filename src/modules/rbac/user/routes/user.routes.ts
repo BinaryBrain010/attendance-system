@@ -462,6 +462,12 @@ class UserRoutes {
     // Create a login for an existing employee (employee detail "Create login"). Gated user.create.*.
     this.router.post('/createEmployeeLogin', this.controller.createEmployeeLogin.bind(this.controller));
 
+    // Bulk password reset (Access Control > Users). Both gated on the EXPLICIT feature
+    // user.password.bulkReset.* (not implied by user.*). resolve = read-only preview; bulkResetPassword
+    // = the mutation (max 200/call, revokes sessions, per-user audit).
+    this.router.post('/bulkResolve', this.controller.bulkResolveReset.bind(this.controller));
+    this.router.post('/bulkResetPassword', this.controller.bulkResetPassword.bind(this.controller));
+
     // Impersonation ("login as user"): start (admin, user.impersonate.*) and exit (the impersonated
     // session closes itself via its token claim).
     this.router.post('/impersonate', this.controller.impersonate.bind(this.controller));

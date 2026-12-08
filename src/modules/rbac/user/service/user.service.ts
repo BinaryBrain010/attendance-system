@@ -6,6 +6,37 @@ import prisma from "../../../../core/models/base.model";
 import { AppError, NotFoundError } from "../../../../core/errors/app.error";
 import { createUserForEmployee } from "../../../AMS/Employee/models/employee.model";
 import { canAccessEmployee } from "../../../AMS/Unit/helper/unitAccess.helper";
+import bcrypt from "bcrypt";
+import crypto from "crypto";
+import { logEvent } from "../../../../core/audit/event";
+import { SYSTEM_USER_ID } from "../../../../core/context/requestContext";
+
+// Built-in accounts that are never a target of a bulk reset: the "god" superuser and the audit
+// "system" actor (used for system-attributed writes). Both are system accounts.
+const GOD_USER_ID = "58c55d6a-910c-46f8-a422-4604bea6cd15";
+const SYSTEM_ACCOUNTS: ReadonlySet<string> = new Set([GOD_USER_ID, SYSTEM_USER_ID]);
+const BULK_RESET_MAX = 200;
+const COMPANY_VALUES = ["SOLARMAX", "POWERHIGHWAY", "OKASHASMART"];
+
+/** A strong, human-typable random password (ambiguous chars removed), guaranteed to contain at
+ *  least one upper, one lower, one digit and one symbol. Uses crypto, never Math.random. */
+function generateStrongPassword(len = 14): string {
+  const upper = "ABCDEFGHJKMNPQRSTUVWXYZ"; // no I, O
+  const lower = "abcdefghijkmnpqrstuvwxyz"; // no l
+  const digits = "23456789"; // no 0, 1
+  const symbols = "!@#$%^&*?-_";
+  const all = upper + lower + digits + symbols;
+  const pick = (s: string) => s[crypto.randomInt(s.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < len) chars.push(pick(all));
+  // Fisher–Yates shuffle so the guaranteed chars aren't always first.
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
+
 class UserService {
   /**
    * Link (or unlink with employeeId=null) a login to an employee, AND keep SalesAgent.userId in sync in
@@ -77,6 +108,141 @@ class UserService {
     });
     if (!emp) throw new NotFoundError("Employee");
     return await createUserForEmployee(emp.id, emp.name, emp.surname, emp.contactNo ?? undefined);
+  }
+
+  // ---- Bulk password reset (Access Control > Users) ----------------------------------------------
+  // Gated on the EXPLICIT feature user.password.bulkReset.* (see explicitFeatures.ts) so a broad
+  // user.* wildcard never implies it. Two steps: `bulkResolve` (read-only preview of who a selection /
+  // filter resolves to, with per-user skip reasons) and `bulkResetPassword` (the mutation on an
+  // explicit id list). Both reuse the same skip rules.
+
+  /** Why a candidate user cannot be bulk-reset — null if eligible. */
+  private bulkSkipReason(u: { id: string; isDeleted: Date | null; suspendedAt: Date | null } | null, callerId?: string | null): string | null {
+    if (!u) return "not found";
+    if (SYSTEM_ACCOUNTS.has(u.id)) return "system account";
+    if (callerId && u.id === callerId) return "your own account";
+    if (u.isDeleted) return "deleted";
+    if (u.suspendedAt) return "suspended";
+    return null;
+  }
+
+  /** Read-only preview for the bulk-reset dialog. Returns the available filter options plus the live
+   *  users the request resolves to (each tagged with a skip reason, or null = eligible). Never mutates.
+   *  Resolve either an explicit `userIds` list (manual checkbox selection, which may span pages) OR a
+   *  `filter` (all keys optional, AND-combined: company, department, groupId, roleId). If both are
+   *  given, `userIds` wins. With neither, only the options are returned. */
+  async bulkResolve(
+    filter: { company?: string; department?: string; groupId?: string; roleId?: string } | null | undefined,
+    callerId?: string | null,
+    userIds?: string[] | null,
+  ) {
+    const [departmentsRaw, groups, roles] = await Promise.all([
+      prisma.employee.findMany({ where: { isDeleted: null, NOT: { department: "" } }, select: { department: true }, distinct: ["department"], orderBy: { department: "asc" } }),
+      prisma.group.findMany({ where: { isDeleted: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+      prisma.role.findMany({ where: { isDeleted: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    ]);
+    const options = {
+      companies: COMPANY_VALUES,
+      departments: departmentsRaw.map((d) => d.department).filter(Boolean),
+      groups,
+      roles,
+    };
+
+    const explicitIds = Array.isArray(userIds) ? [...new Set(userIds.map(String))] : [];
+    const f = filter || {};
+    const hasFilter = !!(f.company || f.department || f.groupId || f.roleId);
+
+    const select = { id: true, username: true, isDeleted: true, suspendedAt: true, employee: { select: { name: true, surname: true } } };
+    const shape = (u: any) => ({
+      id: u.id,
+      username: u.username,
+      name: u.employee ? `${u.employee.name || ""} ${u.employee.surname || ""}`.trim() || null : null,
+      status: u.suspendedAt ? "SUSPENDED" : "ACTIVE",
+      skip: this.bulkSkipReason(u, callerId),
+    });
+
+    // Explicit id list wins (manual selection). Preserve "not found" for ids with no row.
+    if (explicitIds.length) {
+      if (explicitIds.length > BULK_RESET_MAX) throw new AppError(400, `You can select at most ${BULK_RESET_MAX} users at once (got ${explicitIds.length}).`);
+      const rows = await prisma.user.findMany({ where: { id: { in: explicitIds } }, select });
+      const byId = new Map(rows.map((r: any) => [r.id, r]));
+      const users = explicitIds.map((id) => {
+        const u = byId.get(id);
+        return u ? shape(u) : { id, username: null, name: null, status: null, skip: "not found" };
+      });
+      return { options, users };
+    }
+
+    if (!hasFilter) return { options, users: [] as any[] };
+
+    const where: any = { isDeleted: null, id: { notIn: [...SYSTEM_ACCOUNTS] } };
+    const emp: any = {};
+    if (f.company) emp.company = f.company;
+    if (f.department) emp.department = f.department;
+    if (Object.keys(emp).length) where.employee = { is: emp };
+    if (f.groupId) where.userGroups = { some: { groupId: f.groupId, isDeleted: null } };
+    if (f.roleId) where.userRoles = { some: { roleId: f.roleId, isDeleted: null } };
+
+    const rows = await prisma.user.findMany({ where, select, orderBy: { username: "asc" }, take: 1000 });
+    return { options, users: rows.map(shape) };
+  }
+
+  /** Reset the passwords of up to 200 users at once. `mode` is "same" (one password for all, must be
+   *  >= 8 chars) or "random" (a strong per-user password, returned ONCE). Sets mustChangePassword
+   *  (default true) and revokes every active session of each reset user (blacklist + delete). Skips
+   *  (and reports) the system account, the caller's own account, and suspended / deleted users. Writes
+   *  one PASSWORD_RESET audit entry per user; the plain password is NEVER logged. */
+  async bulkResetPassword(
+    input: { userIds: string[]; mode: "same" | "random"; password?: string; mustChange?: boolean },
+    callerId?: string | null,
+  ) {
+    const { mode } = input;
+    if (mode !== "same" && mode !== "random") throw new AppError(400, "mode must be 'same' or 'random'.");
+    if (!Array.isArray(input.userIds) || input.userIds.length === 0) throw new AppError(400, "No users selected.");
+    const ids = [...new Set(input.userIds.map((x) => String(x)))];
+    if (ids.length > BULK_RESET_MAX) throw new AppError(400, `You can reset at most ${BULK_RESET_MAX} users at once (got ${ids.length}).`);
+    if (mode === "same" && (!input.password || String(input.password).length < 8)) {
+      throw new AppError(400, "Password must be at least 8 characters.");
+    }
+    const mustChange = input.mustChange !== false; // ON by default
+
+    const rows = await prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, username: true, isDeleted: true, suspendedAt: true, employee: { select: { name: true, surname: true } } },
+    });
+    const byId = new Map(rows.map((r: any) => [r.id, r]));
+    const nameOf = (u: any) => (u?.employee ? `${u.employee.name || ""} ${u.employee.surname || ""}`.trim() || null : null);
+
+    const skipped: Array<{ id: string; username: string | null; name: string | null; reason: string }> = [];
+    const eligible: any[] = [];
+    for (const id of ids) {
+      const u = byId.get(id) || null;
+      const reason = this.bulkSkipReason(u, callerId);
+      if (reason) { skipped.push({ id, username: u?.username ?? null, name: nameOf(u), reason }); continue; }
+      eligible.push(u);
+    }
+
+    const reset: Array<{ id: string; username: string; name: string | null; tempPassword?: string }> = [];
+    for (const u of eligible) {
+      const plain = mode === "same" ? String(input.password) : generateStrongPassword();
+      const hash = await bcrypt.hash(plain, 10);
+      await prisma.$transaction(async (tx: any) => {
+        await tx.user.update({ where: { id: u.id }, data: { password: hash, mustChangePassword: mustChange, updatedAt: new Date() } });
+        const sessions = await tx.loggedInUsers.findMany({ where: { userId: u.id }, select: { token: true, rememberMe: true } });
+        if (sessions.length) {
+          await tx.blacklistToken.createMany({
+            data: sessions.map((s: any) => ({ token: s.token, rememberMe: s.rememberMe, userId: u.id, createdAt: new Date() })),
+            skipDuplicates: true,
+          });
+          await tx.loggedInUsers.deleteMany({ where: { userId: u.id } });
+        }
+      });
+      // One audit row per user — records WHO/when/mode, never the password.
+      await logEvent({ module: "RBAC", entity: "User", entityId: u.id, action: "PASSWORD_RESET", changes: { mode, mustChange, bulk: true }, userId: callerId ?? null });
+      reset.push({ id: u.id, username: u.username, name: nameOf(u), ...(mode === "random" ? { tempPassword: plain } : {}) });
+    }
+
+    return { mode, mustChange, total: ids.length, resetCount: reset.length, reset, skipped };
   }
 
   async getUsers(): Promise<User[]> {

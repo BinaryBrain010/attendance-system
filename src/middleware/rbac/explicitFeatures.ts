@@ -18,6 +18,10 @@ export const EXPLICIT_ONLY_FEATURES: ReadonlySet<string> = new Set<string>([
   "attendance.update.direct.*",
   "attendance.excelImport.*",
   "attendance.request.approve.*",
+  // Bulk password reset (Access Control > Users): a destructive, separately-granted capability that
+  // must NOT be implied by a broad user.* / user.password.* wildcard — only roles explicitly granted
+  // it (Admin) can reset many users' passwords and revoke their sessions at once.
+  "user.password.bulkReset.*",
 ]);
 
 /** True when `feature` must be granted exactly (no ancestor-wildcard implication). */

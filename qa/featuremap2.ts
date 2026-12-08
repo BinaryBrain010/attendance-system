@@ -147,6 +147,10 @@ const OVERRIDE: Record<string, { feature: string; kind: string; access: string; 
   // Phase 3b: suspend/reactivate a user (blocks login + revokes sessions).
   "POST /user/suspend": { feature: "user.suspend.*", kind: "update", access: "feature", note: "suspend a user" },
   "POST /user/reactivate": { feature: "user.suspend.*", kind: "update", access: "feature", note: "reactivate a suspended user" },
+  // Bulk password reset: EXPLICIT feature (not implied by user.*, see explicitFeatures.ts). resolve is
+  // the read-only preview; bulkResetPassword is the mutation. Both gate on the same explicit leaf.
+  "POST /user/bulkResolve": { feature: "user.password.bulkReset.*", kind: "read", access: "feature", note: "bulk-reset preview (filter options + matching users)" },
+  "POST /user/bulkResetPassword": { feature: "user.password.bulkReset.*", kind: "update", access: "feature", note: "reset up to 200 users' passwords (explicit grant)" },
   // Phase 5c: leave-type usage summary (read).
   "POST /leave/leave-configurations/usage": { feature: "leaveConfig.read.*", kind: "read", access: "feature", note: "usage summary for a leave type" },
   // Phase 5d: holidays within a date range (month calendar).

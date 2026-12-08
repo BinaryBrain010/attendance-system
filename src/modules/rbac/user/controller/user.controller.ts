@@ -333,6 +333,27 @@ class UserController extends BaseController<UserService> {
     });
   }
 
+  /** Read-only preview for the bulk-reset dialog: filter options + the users a selection/filter
+   *  resolves to (with per-user skip reasons). Gated user.password.bulkReset.*. Body: { filter? }. */
+  async bulkResolveReset(req: Request, res: Response) {
+    const callerId = (req as any).userId || AuthHelper.getUserIdFromHeader(req) || undefined;
+    const filter = req.body?.filter ?? null;
+    const userIds = Array.isArray(req.body?.userIds) ? req.body.userIds : null;
+    const operation = () => this.service.bulkResolve(filter, callerId, userIds);
+    await this.handleRequest(operation, res, { successMessage: "Resolved users for bulk reset" });
+  }
+
+  /** Reset the passwords of up to 200 users at once. Gated on the EXPLICIT feature
+   *  user.password.bulkReset.*. Body: { userIds[], mode: "same"|"random", password?, mustChange? }.
+   *  Per-user auditing + session revocation happen in the service; the plain password is only ever
+   *  returned (mode "random"), never logged. */
+  async bulkResetPassword(req: Request, res: Response) {
+    const callerId = (req as any).userId || AuthHelper.getUserIdFromHeader(req) || undefined;
+    const { userIds, mode, password, mustChange } = req.body || {};
+    const operation = () => this.service.bulkResetPassword({ userIds, mode, password, mustChange }, callerId);
+    await this.handleRequest(operation, res, { successMessage: "Passwords reset" });
+  }
+
   /** Employees with no linked login (for the user form's "Linked employee" picker). Body: { includeId? }. */
   async unlinkedEmployees(req: Request, res: Response) {
     const includeId = req.body?.includeId ?? null;
