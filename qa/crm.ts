@@ -447,10 +447,14 @@ async function main() {
   check("transition NEW->CONTACTED (with activity) 200", (await trans(tAdmin, smLead, "CONTACTED")).status === 200);
   check("transition CONTACTED->QUALIFIED 200", (await trans(tAdmin, smLead, "QUALIFIED")).status === 200);
   check("invalid skip QUALIFIED->WON 409", (await trans(tAdmin, smLead, "WON")).status === 409);
-  check("B3: QUALIFIED->QUOTATION without a quotation -> 400", (await trans(tAdmin, smLead, "QUOTATION")).status === 400);
-  check("fromLead creates a quotation 2xx", (await mkQuote(tAdmin, smLead)).status < 300);
-  check("B3: QUALIFIED->QUOTATION with a quotation -> 200", (await trans(tAdmin, smLead, "QUOTATION")).status === 200);
-  check("transition QUOTATION->WON 200", (await trans(tAdmin, smLead, "WON")).status === 200);
+  // QUOTATION is no longer gated on having a quotation, and is reversible (not a one-way gate).
+  check("QUALIFIED->QUOTATION WITHOUT a quotation -> 200", (await trans(tAdmin, smLead, "QUOTATION")).status === 200);
+  check("QUOTATION allowedNext includes QUALIFIED (reversible)", ((await api("POST", "/lead/getById", tAdmin, { id: smLead })).data?.allowedNextStages || []).includes("QUALIFIED"));
+  check("QUOTATION->QUALIFIED (move back) -> 200", (await trans(tAdmin, smLead, "QUALIFIED")).status === 200);
+  check("create the quotation LATER (fromLead at QUALIFIED) -> 2xx", (await mkQuote(tAdmin, smLead)).status < 300);
+  check("QUALIFIED->QUOTATION again -> 200", (await trans(tAdmin, smLead, "QUOTATION")).status === 200);
+  check("QUOTATION->NEGOTIATION (forward) -> 200", (await trans(tAdmin, smLead, "NEGOTIATION")).status === 200);
+  check("transition NEGOTIATION->WON 200", (await trans(tAdmin, smLead, "WON")).status === 200);
   check("transition from terminal WON->LOST 409", (await trans(tAdmin, smLead, "LOST", "x")).status === 409);
   const lostLead = await newLead(tAdmin, AG001.id);
   check("LOST without reason -> 400", (await trans(tAdmin, lostLead, "LOST")).status === 400);
@@ -464,9 +468,7 @@ async function main() {
   const autoLead = await newLead(tAdmin, AG001.id);
   check("B2: contact on NEW -> auto CONTACTED", (await logAct(tAdmin, autoLead, { type: "CALL", outcome: "spoke" })).status === 201 && (await getStage(tAdmin, autoLead)) === "CONTACTED");
   check("B2: outcome 'interested' -> auto QUALIFIED", (await logAct(tAdmin, autoLead, { type: "CALL", outcome: "Interested" })).status === 201 && (await getStage(tAdmin, autoLead)) === "QUALIFIED");
-  check("B2/B3: QUOTATION_SENT without quotation -> 400", (await logAct(tAdmin, autoLead, { type: "QUOTATION_SENT", outcome: "sent" })).status === 400);
-  await mkQuote(tAdmin, autoLead);
-  check("B2/B3: QUOTATION_SENT with quotation -> QUOTATION", (await logAct(tAdmin, autoLead, { type: "QUOTATION_SENT", outcome: "sent" })).status === 201 && (await getStage(tAdmin, autoLead)) === "QUOTATION");
+  check("QUOTATION_SENT WITHOUT a quotation -> auto QUOTATION (no longer gated)", (await logAct(tAdmin, autoLead, { type: "QUOTATION_SENT", outcome: "sent" })).status === 201 && (await getStage(tAdmin, autoLead)) === "QUOTATION");
   const lostAuto = await newLead(tAdmin, AG001.id);
   check("B2: markLost without reason -> 400", (await logAct(tAdmin, lostAuto, { type: "CALL", outcome: "Not interested", markLost: true })).status === 400);
   check("B2: markLost with reason -> LOST", (await logAct(tAdmin, lostAuto, { type: "CALL", outcome: "Not interested", markLost: true, reason: "no budget" })).status === 201 && (await getStage(tAdmin, lostAuto)) === "LOST");

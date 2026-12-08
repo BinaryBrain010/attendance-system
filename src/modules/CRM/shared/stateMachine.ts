@@ -14,8 +14,12 @@ const LEAD: Record<string, string[]> = {
   NEW: ["CONTACTED", "LOST", "ON_HOLD"],
   CONTACTED: ["QUALIFIED", "LOST", "ON_HOLD"],
   QUALIFIED: ["QUOTATION", "LOST", "ON_HOLD"],
-  QUOTATION: ["NEGOTIATION", "WON", "LOST", "ON_HOLD"],
-  NEGOTIATION: ["WON", "LOST", "ON_HOLD"],
+  // QUOTATION is deliberately NOT a one-way gate: a lead can move back to CONTACTED / QUALIFIED (or on
+  // to NEGOTIATION) freely. Moving to QUOTATION never requires a quotation (that check was removed in
+  // lead.service.logActivity); creating one stays optional and possible from the lead page any time
+  // before WON/LOST. The UI warns (but does not block) a back-move when a SENT/ACCEPTED quotation exists.
+  QUOTATION: ["CONTACTED", "QUALIFIED", "NEGOTIATION", "WON", "LOST", "ON_HOLD"],
+  NEGOTIATION: ["QUALIFIED", "QUOTATION", "WON", "LOST", "ON_HOLD"],
   ON_HOLD: ["CONTACTED", "QUALIFIED", "LOST"],
   WON: [],   // terminal
   LOST: [],  // terminal

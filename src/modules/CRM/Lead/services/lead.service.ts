@@ -501,9 +501,10 @@ class LeadService {
    *   - logging an activity advances the stage automatically, FORWARD ONLY:
    *       contact (call/WhatsApp/visit/email) on a NEW lead  -> CONTACTED
    *       outcome "interested"                                -> QUALIFIED (if not already further)
-   *       "Quotation sent" (type or outcome)                  -> QUOTATION (requires a quotation)
+   *       "Quotation sent" (type or outcome)                  -> QUOTATION
    *       markLost (outcome "not interested", confirmed)      -> LOST (reason required)
-   *   - QUOTATION / "Quotation sent" require the lead to have (or be given) a quotation.
+   *   - QUOTATION is NOT gated on having a quotation, and is reversible (see stateMachine LEAD table);
+   *     a supplied quotationId is only checked to belong to this lead.
    * The activity row + the stage-change audit are written in the same request, so the timeline shows
    * them as ONE entry. Returns { from, to } so the controller can log + the client can refresh.
    */
@@ -549,15 +550,13 @@ class LeadService {
       if (t !== lead.stage && isLeadForward(lead.stage, t)) target = t;
     }
 
-    // Quotation requirement for QUOTATION / "Quotation sent".
-    if (type === "QUOTATION_SENT" || target === "QUOTATION") {
-      const where: any = quotationId ? { id: quotationId, leadId: lead.id, isDeleted: null } : { leadId: lead.id, isDeleted: null };
-      const q = await prisma.quotation.findFirst({ where });
-      if (!q) {
-        throw new ValidationError(quotationId
-          ? "That quotation does not belong to this lead."
-          : "This lead has no quotation yet — create or link a quotation before logging 'Quotation sent' or moving to Quotation.");
-      }
+    // NOTE: moving to QUOTATION (or logging "Quotation sent") no longer requires the lead to have a
+    // quotation — the stage is just a pipeline position. Creating a quotation stays optional and can be
+    // done from the lead page at any stage before WON/LOST. We still validate that an explicitly supplied
+    // quotationId belongs to this lead, so a stray/foreign id can't be attached.
+    if (quotationId) {
+      const q = await prisma.quotation.findFirst({ where: { id: quotationId, leadId: lead.id, isDeleted: null } });
+      if (!q) throw new ValidationError("That quotation does not belong to this lead.");
     }
 
     const occurredAt = new Date();
