@@ -17,8 +17,26 @@
  */
 import fs from "fs";
 import path from "path";
+import { formatInTimeZone } from "date-fns-tz";
 import prisma from "./src/core/models/base.model";
 import { runAsSystem } from "./src/core/context/requestContext";
+import { getPakistanHourMinute } from "./src/modules/AMS/Attendance/helper/cronTime";
+
+const PKT = "Asia/Karachi";
+// A candidate punch value only qualifies for auto-restore when it falls on the attendance row's OWN
+// Pakistan day AND within normal working hours (06:00–22:00 PKT). This filters out the bogus
+// timestamps the bug left behind (next-day re-marks, 23:55 absent-cron instants, 00:xx night values).
+const WORK_START_MIN = 6 * 60;   // 06:00 PKT
+const WORK_END_MIN = 22 * 60;    // 22:00 PKT (inclusive)
+function pktDay(d: Date): string { return formatInTimeZone(d, PKT, "yyyy-MM-dd"); }
+function pktMinuteOfDay(d: Date): number { const { hour, minute } = getPakistanHourMinute(d); return hour * 60 + minute; }
+function qualifies(value: string, rowDay: string): boolean {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return false;
+  if (pktDay(d) !== rowDay) return false;
+  const m = pktMinuteOfDay(d);
+  return m >= WORK_START_MIN && m <= WORK_END_MIN;
+}
 
 const DB = process.env.DATABASE_URL || "";
 const host = (() => { try { return DB.split("://")[1].split("@").pop()!.split("/")[0].split(":")[0]; } catch { return ""; } })();
@@ -29,7 +47,10 @@ const APPLY = process.argv.includes("--apply");
 
 type Plan = {
   attendanceId: string; emp: string; day: string; field: "checkIn" | "checkOut";
-  current: string | null; proposed: string; sourceAuditId: string; allValues: string[];
+  current: string | null; proposed: string; sourceAuditId: string; qualifying: string[]; allValues: string[];
+};
+type Manual = {
+  attendanceId: string; emp: string; day: string; field: "checkIn" | "checkOut"; allValues: string[]; reason: string;
 };
 
 function csvCell(v: any): string { return `"${String(v ?? "").replace(/"/g, '""')}"`; }
@@ -37,7 +58,7 @@ function csvCell(v: any): string { return `"${String(v ?? "").replace(/"/g, '""'
 async function main() {
   // Candidate rows: a punch is null now and the AuditLog proves it was overwritten from non-null.
   const candidates: any[] = await prisma.$queryRawUnsafe(`
-    SELECT a.id, e.code AS emp, to_char(a.date,'YYYY-MM-DD') AS day, a."checkIn" AS ci, a."checkOut" AS co
+    SELECT a.id, e.code AS emp, a.date AS rowdate, a."checkIn" AS ci, a."checkOut" AS co
     FROM "Attendance" a JOIN "Employee" e ON e.id = a."employeeId"
     WHERE a."isDeleted" IS NULL AND (a."checkIn" IS NULL OR a."checkOut" IS NULL)
       AND EXISTS (
@@ -49,7 +70,9 @@ async function main() {
   `);
 
   const plans: Plan[] = [];
+  const manual: Manual[] = [];
   for (const c of candidates) {
+    const rowDay = pktDay(new Date(c.rowdate)); // the attendance row's OWN Pakistan day
     const audits: any[] = await prisma.$queryRawUnsafe(`
       SELECT id, "createdAt",
              changes->'checkIn'->>'before'  AS ci_b, changes->'checkIn'->>'after'  AS ci_a,
@@ -71,39 +94,51 @@ async function main() {
       return seen;
     };
 
-    if (c.ci === null) {
-      const seen = collect(["ci_b", "ci_a"]);
-      const values = [...seen.keys()].sort(); // ISO sorts chronologically
-      if (values.length) {
-        const proposed = values[0]; // earliest check-in
-        plans.push({ attendanceId: c.id, emp: c.emp, day: c.day, field: "checkIn", current: null, proposed, sourceAuditId: seen.get(proposed)!, allValues: values });
+    // field "checkIn" uses the EARLIEST qualifying value; "checkOut" the LATEST. A value qualifies only
+    // when it is on the row's own Pakistan day and within 06:00–22:00 PKT. If nothing qualifies, the
+    // field goes to the manual-review CSV (never guessed).
+    const plan = (field: "checkIn" | "checkOut", keys: [string, string], pick: "earliest" | "latest") => {
+      const seen = collect(keys);
+      const all = [...seen.keys()].sort(); // ISO sorts chronologically
+      const ok = all.filter((v) => qualifies(v, rowDay)).sort();
+      if (ok.length) {
+        const proposed = pick === "earliest" ? ok[0] : ok[ok.length - 1];
+        plans.push({ attendanceId: c.id, emp: c.emp, day: rowDay, field, current: null, proposed, sourceAuditId: seen.get(proposed)!, qualifying: ok, allValues: all });
+      } else {
+        manual.push({ attendanceId: c.id, emp: c.emp, day: rowDay, field, allValues: all, reason: all.length ? "no audit value on the row's Pakistan day within 06:00–22:00" : "no non-null value in audit history" });
       }
-    }
-    if (c.co === null) {
-      const seen = collect(["co_b", "co_a"]);
-      const values = [...seen.keys()].sort();
-      if (values.length) {
-        const proposed = values[values.length - 1]; // latest check-out
-        plans.push({ attendanceId: c.id, emp: c.emp, day: c.day, field: "checkOut", current: null, proposed, sourceAuditId: seen.get(proposed)!, allValues: values });
-      }
-    }
+    };
+
+    if (c.ci === null) plan("checkIn", ["ci_b", "ci_a"], "earliest");
+    if (c.co === null) plan("checkOut", ["co_b", "co_a"], "latest");
   }
 
-  // Write CSV.
+  // Write the restore CSV + a separate manual-review CSV.
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const outPath = path.join(__dirname, `repair-halfday-punches-${APPLY ? "APPLIED" : "DRYRUN"}-${stamp}.csv`);
-  const header = ["emp_code", "date", "field", "current", "proposed", "source_audit_id", "all_values_seen"];
+  const header = ["emp_code", "date", "field", "current", "proposed", "source_audit_id", "qualifying_values", "all_values_seen"];
   const lines = [header.map(csvCell).join(",")];
   for (const p of plans) {
-    lines.push([p.emp, p.day, p.field, p.current, p.proposed, p.sourceAuditId, p.allValues.join(" | ")].map(csvCell).join(","));
+    lines.push([p.emp, p.day, p.field, p.current, p.proposed, p.sourceAuditId, p.qualifying.join(" | "), p.allValues.join(" | ")].map(csvCell).join(","));
   }
   fs.writeFileSync(outPath, lines.join("\r\n") + "\r\n");
 
-  const multi = plans.filter((p) => p.allValues.length > 1);
-  console.log(`[repairHalfDayPunches] candidates: ${candidates.length} rows; restorable fields: ${plans.length} (checkIn=${plans.filter(p=>p.field==="checkIn").length}, checkOut=${plans.filter(p=>p.field==="checkOut").length}).`);
-  console.log(`[repairHalfDayPunches] rows with MORE THAN ONE historical punch for a field: ${multi.length}`);
-  for (const p of multi.slice(0, 40)) console.log(`   ${p.emp} ${p.day} ${p.field}: using ${p.field === "checkIn" ? "earliest" : "latest"} ${p.proposed}  (all: ${p.allValues.join(" | ")})`);
-  console.log(`[repairHalfDayPunches] CSV written: ${outPath}`);
+  const manualPath = path.join(__dirname, `repair-halfday-punches-MANUAL-REVIEW-${stamp}.csv`);
+  const mHeader = ["emp_code", "date", "field", "current", "reason", "all_values_seen"];
+  const mLines = [mHeader.map(csvCell).join(",")];
+  for (const m of manual) {
+    mLines.push([m.emp, m.day, m.field, "", m.reason, m.allValues.join(" | ")].map(csvCell).join(","));
+  }
+  fs.writeFileSync(manualPath, mLines.join("\r\n") + "\r\n");
+
+  const multi = plans.filter((p) => p.qualifying.length > 1);
+  console.log(`[repairHalfDayPunches] candidates: ${candidates.length} rows.`);
+  console.log(`[repairHalfDayPunches] AUTO-RESTORE fields: ${plans.length} (checkIn=${plans.filter(p=>p.field==="checkIn").length}, checkOut=${plans.filter(p=>p.field==="checkOut").length}).`);
+  console.log(`[repairHalfDayPunches] MANUAL REVIEW fields: ${manual.length} (checkIn=${manual.filter(m=>m.field==="checkIn").length}, checkOut=${manual.filter(m=>m.field==="checkOut").length}).`);
+  console.log(`[repairHalfDayPunches] auto-restore fields with MORE THAN ONE qualifying punch: ${multi.length}`);
+  for (const p of multi.slice(0, 40)) console.log(`   ${p.emp} ${p.day} ${p.field}: using ${p.field === "checkIn" ? "earliest" : "latest"} ${p.proposed}  (qualifying: ${p.qualifying.join(" | ")}; all: ${p.allValues.join(" | ")})`);
+  console.log(`[repairHalfDayPunches] restore CSV:       ${outPath}`);
+  console.log(`[repairHalfDayPunches] manual-review CSV:  ${manualPath}`);
 
   if (!APPLY) { console.log("[repairHalfDayPunches] DRY RUN — no changes written. Re-run with --apply --allow-remote to apply."); await prisma.$disconnect(); return; }
 
