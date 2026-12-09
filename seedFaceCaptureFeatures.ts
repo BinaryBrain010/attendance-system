@@ -35,14 +35,18 @@ const FEATURES: F[] = [
   ["faceCapture.delete.*", "faceCapture.*", "Delete face capture photos"],
   ["storage.*", null, "Storage"],
   ["storage.read.*", "storage.*", "View storage used per employee"],
+  // Face-tools screens (camera recognition test, upload-and-recognize, API dashboard). Explicit
+  // feature granted to Admin + HR only; it gates the /faceTools proxy routes.
+  ["face.*", null, "Face tools"],
+  ["face.tools.*", "face.*", "Face recognition tools (test, upload, API dashboard)"],
 ];
 
 const MANAGER = ["faceCapture.link.create.*", "faceCapture.read.*", "faceCapture.register.*", "faceCapture.verify.*"];
 const EVERYTHING = [...MANAGER, "faceCapture.download.*", "faceCapture.delete.*", "storage.read.*"];
 const GRANTS: Record<string, string[]> = {
   "Attendance Manager": MANAGER,
-  HR: MANAGER,
-  Admin: EVERYTHING,
+  HR: [...MANAGER, "face.tools.*"],
+  Admin: [...EVERYTHING, "face.tools.*"],
   Executives: EVERYTHING,
 };
 

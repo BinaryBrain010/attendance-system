@@ -54,6 +54,7 @@ import WorkReportRoutes from "../src/modules/Work/Report/routes/workReport.route
 import AuditLogRoutes from "../src/modules/Audit/routes/auditLog.routes";
 import InsightsRoutes from "../src/modules/Insights/routes/insights.routes";
 import FaceCaptureRoutes from "../src/modules/AMS/FaceCapture/routes/faceCapture.routes";
+import FaceToolsRoutes from "../src/modules/AMS/FaceCapture/routes/faceTools.routes";
 import FaceCapturePublicRoutes from "../src/modules/AMS/FaceCapture/routes/faceCapturePublic.routes";
 import StorageRoutes from "../src/modules/Admin/Storage/routes/storage.routes";
 
@@ -63,7 +64,7 @@ const authed: any[] = [
   FeaturePermissionRoutes, AccessRoutes, AppFeatureRoutes,
   EmployeeRoutes, LeaveRoutes, AttendanceReqRoutes, AttendanceRoutes, HolidayRoutes,
   UnitRoutes, UnitEmployeeRoutes, ShiftRoutes, SystemConfigRoutes, AnalyticsRoutes,
-  HrPolicyRoutes, AmsReportRoutes, FaceCaptureRoutes,
+  HrPolicyRoutes, AmsReportRoutes, FaceCaptureRoutes, FaceToolsRoutes,
   ActivityLogRoutes, VisitorRoutes,
   CrmCategoryRoutes, CrmBrandRoutes, CrmProductRoutes, CrmPriceListRoutes, CrmBundleRoutes,
   SalesAgentRoutes, LeadRoutes, LeadActivityRoutes, LeadReviewRoutes, QuotationRoutes, SalesOrderRoutes, SalesReturnRoutes, CrmReportRoutes, CrmCompanyRoutes,

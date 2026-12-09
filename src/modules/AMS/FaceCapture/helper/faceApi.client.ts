@@ -91,3 +91,55 @@ export async function match(image: Buffer, expectEmployeeId: string): Promise<Ma
 }
 
 export const faceApiBase = base;
+
+// ------------------------------------------------------------------------------------------------
+// Pass-through helpers for the Face-tools screens (camera test / upload / API dashboard). These
+// proxy the face service so the browser never holds FACE_API_KEY and every call is RBAC-gated +
+// audited by our backend. Mirrors the reference utility's /health, /get-employee, /employees,
+// /enroll/images routes.
+// ------------------------------------------------------------------------------------------------
+
+async function request(method: string, pathname: string, auth: boolean, body?: FormData): Promise<{ status: number; data: any }> {
+  const BASE = base();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs());
+  try {
+    const res = await fetch(`${BASE}${pathname}`, {
+      method,
+      body,
+      headers: auth && key() ? { "X-API-Key": key() } : undefined,
+      signal: ctrl.signal,
+    });
+    const data: any = await res.json().catch(() => ({}));
+    return { status: res.status, data };
+  } catch (e: any) {
+    const why = e?.name === "AbortError" ? "timed out" : "could not be reached";
+    throw new AppError(502, `The face service ${why} (${BASE}).`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** GET /health — service status (public read). */
+export function health() { return request("GET", "/health", false); }
+/** GET /employees — enrolled gallery (public read). */
+export function listEmployees() { return request("GET", "/employees", false); }
+/** DELETE /employees/:id — remove from gallery (needs the API key). */
+export function deleteEmployee(id: string) { return request("DELETE", `/employees/${encodeURIComponent(id)}`, true); }
+
+/** POST /get-employee — recognise one uploaded frame (public read). */
+export function recognize(image: Buffer, filename = "upload.jpg") {
+  const form = new FormData();
+  form.append("file", jpegBlob(image), filename);
+  return request("POST", "/get-employee", false, form);
+}
+
+/** POST /enroll/images — enrol an employee from uploaded images (needs the API key). */
+export function enrollImages(fields: { employee_id: string; name: string; overwrite: boolean }, files: { name: string; data: Buffer }[]) {
+  const form = new FormData();
+  form.append("employee_id", fields.employee_id);
+  form.append("name", fields.name);
+  form.append("overwrite", String(!!fields.overwrite));
+  for (const f of files) form.append("files", jpegBlob(f.data), f.name);
+  return request("POST", "/enroll/images", true, form);
+}

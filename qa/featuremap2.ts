@@ -89,6 +89,14 @@ const OVERRIDE: Record<string, { feature: string; kind: string; access: string; 
   "POST /storage/employee": { feature: "storage.read.*", kind: "read", access: "feature" },
   "POST /storage/list": { feature: "storage.read.*", kind: "read", access: "feature" },
 
+  // Face-tools screens (camera test / upload / API dashboard). Proxy the face service; gated on the
+  // explicit face.tools.* (Admin + HR). The key stays server-side.
+  "GET /faceTools/health": { feature: "face.tools.*", kind: "read", access: "feature", note: "face service health" },
+  "GET /faceTools/employees": { feature: "face.tools.*", kind: "read", access: "feature", note: "enrolled gallery list" },
+  "DELETE /faceTools/employees/:id": { feature: "face.tools.*", kind: "delete", access: "feature", note: "remove from gallery" },
+  "POST /faceTools/recognize": { feature: "face.tools.*", kind: "read", access: "feature", note: "recognise one uploaded frame" },
+  "POST /faceTools/enroll": { feature: "face.tools.*", kind: "update", access: "feature", note: "enrol by uploaded images" },
+
   // Multi-company CRM: the switcher lists only the caller's OWN allowed companies -> any CRM user.
   "GET /crmCompany/allowed": { feature: "-", kind: "read", access: "token" },
   // HR Policy: single manage leaf gates every route (there is no hr.policy.read.* leaf).
