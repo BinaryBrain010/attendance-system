@@ -15,7 +15,7 @@ import { AppError } from "../../../../core/errors/app.error";
 import { getAccessibleEmployeeIds, getAccessibleUnitIds, AMS_VIEW_ALL } from "../../Unit/helper/unitAccess.helper";
 import { notify } from "../../../Work/shared/workHelpers";
 import {
-  BUCKETS, Bucket, LIMITS, StoredFile, buildZip, captureDir, cleanImage, removeDir, safeFileName, sniffImage, zipName,
+  BUCKETS, Bucket, LIMITS, StoredFile, buildZip, captureDir, cleanImage, poseOf, removeDir, safeFileName, sniffImage, zipName,
 } from "../helper/faceCaptureFiles";
 import * as faceApi from "../helper/faceApi.client";
 
@@ -87,25 +87,27 @@ export function chooseFrames(files: StoredFile[]): { training: StoredFile[]; hol
   const pool = files.filter(usable).sort(bySharp);
   const taken = new Set<string>();
   const take = (f?: StoredFile) => { if (f) taken.add(f.name); return f; };
-  const best = (buckets: Bucket[], filter: (f: StoredFile) => boolean = () => true) =>
-    pool.find((f) => !taken.has(f.name) && buckets.includes(f.bucket) && filter(f));
+  // Match on the frame's POSE (new `pose`, or a legacy capture's `bucket`), so old and new sets both
+  // select correctly. "close" (legacy) and "smile" (new) are treated as interchangeable extra frames.
+  const best = (poses: string[], filter: (f: StoredFile) => boolean = () => true) =>
+    pool.find((f) => !taken.has(f.name) && poses.includes(poseOf(f)) && filter(f));
 
-  // Holdout: one "different light" (or close) frame, one front frame, one slight angle.
+  // Holdout: one "different light" (or close/smile) frame, one front frame, one slight angle.
   const holdout = [
-    take(best(["light"]) || best(["close", "glasses"])),
+    take(best(["light"]) || best(["close", "smile", "glasses"])),
     take(best(["front"])),
-    take(best(["left", "right"]) || best(["front", "close"])),
+    take(best(["left", "right"]) || best(["front", "close", "smile"])),
   ].filter((f): f is StoredFile => !!f);
 
   // Training: front and slight angles, sharpest first.
   const slight = (f: StoredFile) => f.yaw == null || Math.abs(f.yaw) <= 35;
-  const plan: [Bucket[], number][] = [[["front"], 4], [["left"], 1], [["right"], 1], [["close"], 2], [["up"], 1], [["down"], 1]];
+  const plan: [string[], number][] = [[["front"], 4], [["left"], 1], [["right"], 1], [["close", "smile"], 2], [["up"], 1], [["down"], 1]];
   const training: StoredFile[] = [];
-  for (const [buckets, n] of plan) {
-    for (let i = 0; i < n; i++) { const f = take(best(buckets, slight)); if (f) training.push(f); }
+  for (const [poses, n] of plan) {
+    for (let i = 0; i < n; i++) { const f = take(best(poses, slight)); if (f) training.push(f); }
   }
   while (training.length < 10) {
-    const f = take(best(["front", "close", "left", "right", "glasses", "up", "down", "light"], slight));
+    const f = take(best(["front", "close", "smile", "left", "right", "glasses", "up", "down", "light"], slight));
     if (!f) break;
     training.push(f);
   }
@@ -192,31 +194,44 @@ class FaceCaptureService {
 
     let meta: any = {};
     try { meta = typeof metaRaw === "string" ? JSON.parse(metaRaw) : (metaRaw || {}); } catch { throw new AppError(400, "Bad capture details."); }
-    const frameMeta: Record<string, { bucket?: string; yaw?: number; pitch?: number }> = {};
+    const frameMeta: Record<string, { bucket?: string; pose?: string; step?: number; yaw?: number; pitch?: number }> = {};
     for (const fm of Array.isArray(meta.frames) ? meta.frames : []) if (fm && typeof fm.name === "string") frameMeta[fm.name] = fm;
 
     // Check and clean every image before the link is spent, so a bad upload can be retried.
-    const counters: Record<string, number> = {};
+    const stepCounters: Record<number, number> = {};
+    const legacyCounters: Record<string, number> = {};
+    const poseCounts: Record<string, number> = {};
     const prepared: { stored: StoredFile; jpeg: Buffer; thumb: Buffer }[] = [];
     for (const f of list) {
       if (f.size > LIMITS.maxFileBytes) throw new AppError(413, `${f.originalname} is too large.`);
       if (!sniffImage(f.buffer)) throw new AppError(415, `${f.originalname} is not a JPEG or PNG image.`);
       const m = frameMeta[f.originalname] || {};
-      const bucketGuess = (m.bucket || f.originalname.split(/[_./]/)[0] || "").toLowerCase();
-      if (!(BUCKETS as readonly string[]).includes(bucketGuess)) throw new AppError(400, `Unknown photo group for ${f.originalname}.`);
-      const bucket = bucketGuess as Bucket;
+      const pose = String(m.pose || m.bucket || f.originalname.split(/[_./]/)[0] || "").toLowerCase();
+      if (!(BUCKETS as readonly string[]).includes(pose)) throw new AppError(400, `Unknown photo group for ${f.originalname}.`);
       let cleaned;
       try { cleaned = await cleanImage(f.buffer); } catch { throw new AppError(415, `${f.originalname} could not be read as an image.`); }
-      counters[bucket] = (counters[bucket] || 0) + 1;
-      const name = `${bucket}_${String(counters[bucket]).padStart(2, "0")}.jpg`;
+      poseCounts[pose] = (poseCounts[pose] || 0) + 1;
+      // New flow names frames step_N_image_M.jpg (same as the reference utility). If no step is sent
+      // (a legacy client), fall back to <pose>_NN.jpg so older uploaders keep working.
+      const stepNum = Number.isFinite(Number(m.step)) ? Math.trunc(Number(m.step)) : 0;
+      let name: string;
+      let step: number | undefined;
+      if (stepNum >= 1) {
+        stepCounters[stepNum] = (stepCounters[stepNum] || 0) + 1;
+        name = `step_${stepNum}_image_${stepCounters[stepNum]}.jpg`;
+        step = stepNum;
+      } else {
+        legacyCounters[pose] = (legacyCounters[pose] || 0) + 1;
+        name = `${pose}_${String(legacyCounters[pose]).padStart(2, "0")}.jpg`;
+      }
       const num = (v: any) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
       prepared.push({
         jpeg: cleaned.jpeg,
         thumb: cleaned.thumb,
-        stored: { name, bucket, bytes: cleaned.jpeg.length, width: cleaned.width, height: cleaned.height, sharpness: cleaned.sharpness, brightness: cleaned.brightness, yaw: num(m.yaw), pitch: num(m.pitch) },
+        stored: { name, bucket: pose, pose, step, bytes: cleaned.jpeg.length, width: cleaned.width, height: cleaned.height, sharpness: cleaned.sharpness, brightness: cleaned.brightness, yaw: num(m.yaw), pitch: num(m.pitch) },
       });
     }
-    if ((counters.front || 0) < 3) throw new AppError(400, "At least 3 straight-on (front) photos are needed.");
+    if ((poseCounts.front || 0) < 3) throw new AppError(400, "At least 3 straight-on (front) photos are needed.");
 
     const captureId = crypto.randomUUID();
     const dir = captureDir(link.employeeId, captureId);
@@ -287,7 +302,7 @@ class FaceCaptureService {
     const photosAvailable = !!capture && !capture.deletedAt;
     const files = capture && photosAvailable ? filesOf(capture) : [];
     const counts: Record<string, number> = {};
-    for (const f of capture ? filesOf(capture) : []) counts[f.bucket] = (counts[f.bucket] || 0) + 1;
+    for (const f of capture ? filesOf(capture) : []) counts[poseOf(f)] = (counts[poseOf(f)] || 0) + 1;
     return {
       employee: emp,
       status,
@@ -350,11 +365,17 @@ class FaceCaptureService {
     const files = filesOf(capture);
     const counts: Record<string, number> = {};
     const entries: { name: string; data: Buffer }[] = [];
+    // Flat image names (step_N_image_M.jpg, or legacy <pose>_NN.jpg) — same layout the reference
+    // utility's ZIP uses.
     for (const f of files) {
-      counts[f.bucket] = (counts[f.bucket] || 0) + 1;
-      entries.push({ name: `${f.bucket}/${f.name}`, data: readFrame(capture.employeeId, capture.id, f.name) });
+      counts[poseOf(f)] = (counts[poseOf(f)] || 0) + 1;
+      entries.push({ name: f.name, data: readFrame(capture.employeeId, capture.id, f.name) });
     }
     const fullName = `${emp?.name ?? ""} ${emp?.surname ?? ""}`.trim();
+    // details.json — the employee object, exactly like the utility.
+    const details = { id: capture.employeeId, name: emp?.name ?? "", surname: emp?.surname ?? "", code: emp?.code ?? "" };
+    entries.push({ name: "details.json", data: Buffer.from(JSON.stringify(details, null, 2)) });
+    // manifest.json — our richer per-frame metadata (additive; the utility has no equivalent).
     const manifest = {
       code: emp?.code ?? null,
       name: fullName,
@@ -362,7 +383,7 @@ class FaceCaptureService {
       device: capture.device,
       counts,
       total: files.length,
-      frames: files.map((f) => ({ file: `${f.bucket}/${f.name}`, bucket: f.bucket, yaw: f.yaw ?? null, pitch: f.pitch ?? null, width: f.width, height: f.height })),
+      frames: files.map((f) => ({ file: f.name, pose: poseOf(f), step: f.step ?? null, yaw: f.yaw ?? null, pitch: f.pitch ?? null, width: f.width, height: f.height })),
     };
     entries.push({ name: "manifest.json", data: Buffer.from(JSON.stringify(manifest, null, 2)) });
     return { name: zipName(emp?.code ?? "", fullName, capture.capturedAt), data: buildZip(entries, capture.capturedAt) };

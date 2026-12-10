@@ -10,8 +10,18 @@ import { createCanvas, loadImage } from "canvas";
 import { uploadPath } from "../../../../core/paths";
 
 export const FACE_ROOT = uploadPath("face-captures");
-export const BUCKETS = ["front", "left", "right", "up", "down", "close", "glasses", "light"] as const;
+
+// Poses the NEW capture flow uses (mirrors the reference utility's 8 steps: smile replaces close).
+export const POSES = ["front", "left", "right", "up", "down", "smile", "glasses", "light"] as const;
+// Every pose we ACCEPT / can select on: the new set PLUS the legacy "close" bucket, so captures
+// taken before the step rename (stored as front_NN.jpg / close_NN.jpg …) still register and export.
+export const BUCKETS = ["front", "left", "right", "up", "down", "close", "smile", "glasses", "light"] as const;
 export type Bucket = (typeof BUCKETS)[number];
+
+/** A frame's pose, however it was stored. New frames carry `pose`; legacy frames carry `bucket`. */
+export function poseOf(f: { pose?: string | null; bucket?: string | null }): string {
+  return String(f.pose || f.bucket || "").toLowerCase();
+}
 
 /** Upload limits for one capture. */
 export const LIMITS = {
@@ -24,8 +34,10 @@ export const LIMITS = {
 };
 
 export type StoredFile = {
-  name: string; // e.g. front_03.jpg
-  bucket: Bucket;
+  name: string; // new: step_1_image_3.jpg · legacy: front_03.jpg
+  bucket: string; // pose key (front/left/…/smile/glasses/light, or legacy close) — read via poseOf()
+  pose?: string; // set on new captures; legacy captures use `bucket`
+  step?: number; // new captures: the 1-based capture step
   bytes: number;
   width: number;
   height: number;
@@ -46,7 +58,8 @@ export function safeId(id: string): string {
 }
 
 export function safeFileName(name: string): string {
-  if (!/^[a-z]+_\d{2,3}\.jpg$/.test(name)) throw new Error("Bad file name");
+  // New: step_1_image_3.jpg · legacy: front_03.jpg — accept both.
+  if (!/^step_\d{1,2}_image_\d{1,3}\.jpg$/.test(name) && !/^[a-z]+_\d{2,3}\.jpg$/.test(name)) throw new Error("Bad file name");
   return name;
 }
 
