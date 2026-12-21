@@ -377,9 +377,31 @@ const attendanceModel = prisma.$extends({
             // Add current state to previousUpdates and keep only last 3
             const updatedPreviousUpdates = [previousUpdate, ...existingPreviousUpdates].slice(0, 3);
 
-            // If attendance already exists, mark it as a checkout
-            if ((existingAttendance.status === "PRESENT" || existingAttendance.status === "LATE") && existingAttendance.checkIn && !existingAttendance.checkOut) {
-              const checkOutTime = new Date();
+            // A re-mark on a day that already has an OPEN check-in (checkIn set, no checkOut) is a
+            // CHECK-OUT — whatever the stored status. The kiosk/app always posts status=PRESENT,
+            // checkIn=<now> and no checkOut, and relies on the server to recognise the second tap as a
+            // check-out. For PRESENT/LATE we keep the original behaviour exactly. For any other status
+            // (e.g. HALF_DAY) we additionally require that the incoming punch carries no explicit
+            // checkOut and is at/after the stored check-in, so an admin bulk re-mark (whose checkIn is
+            // the day start, before the real punch) is never mistaken for a check-out. Without this,
+            // a HALF_DAY row's check-out tap fell through to the status-change branch below and its
+            // time was written into checkIn instead of checkOut.
+            const existingHasOpenPunch = !!existingAttendance.checkIn && !existingAttendance.checkOut;
+            const incomingIsLaterPunch =
+              normalizedCheckIn != null && existingAttendance.checkIn != null &&
+              normalizedCheckIn.getTime() >= new Date(existingAttendance.checkIn).getTime();
+            const treatAsCheckout =
+              existingHasOpenPunch && (
+                existingAttendance.status === "PRESENT" ||
+                existingAttendance.status === "LATE" ||
+                (attendanceFields.checkOut == null && incomingIsLaterPunch)
+              );
+            // If attendance already exists with an open check-in, mark it as a checkout
+            if (treatAsCheckout) {
+              // Record the actual punch time the client sent (the kiosk posts the tap time as
+              // `checkIn`); fall back to server-now only when none was supplied. Using the real tap
+              // time keeps the check-out accurate even if the mark is synced/processed a bit later.
+              const checkOutTime = normalizedCheckIn ?? new Date();
               const checkInTime = existingAttendance.checkIn instanceof Date ? existingAttendance.checkIn : new Date(existingAttendance.checkIn);
               let checkoutComment = attendanceFields.comment || existingAttendance.comment || '';
 
@@ -437,8 +459,15 @@ const attendanceModel = prisma.$extends({
                 where: { id: existingAttendance.id },
                 data: {
                   status: attendanceFields.status,
-                  checkIn: attendanceFields.checkIn || existingAttendance.checkIn,
-                  checkOut: attendanceFields.checkOut || existingAttendance.checkOut,
+                  // Preserve the stored punch. A status/comment re-mark — including the kiosk's
+                  // status=PRESENT, checkIn=<now> re-tap on a row that is NOT a clean open PRESENT/LATE
+                  // (e.g. already checked out, or HALF_DAY) — must NOT overwrite the real check-in/out.
+                  // Keep the stored value and fill from the incoming payload only when nothing is stored
+                  // yet. Clearing a time is done solely via the direct-edit path (gpUpdate's
+                  // clearCheckIn/clearCheckOut). This was the bug: `sent || stored` let a later re-tap
+                  // time replace the morning check-in.
+                  checkIn: existingAttendance.checkIn ?? attendanceFields.checkIn ?? null,
+                  checkOut: existingAttendance.checkOut ?? attendanceFields.checkOut ?? null,
                   comment: attendanceFields.comment || existingAttendance.comment || '',
                   location: attendanceFields.location || existingAttendance.location,
                   updatedBy: updatedByUserId || null,
