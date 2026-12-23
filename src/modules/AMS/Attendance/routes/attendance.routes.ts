@@ -855,7 +855,60 @@ class AttendanceRoutes {
      *         $ref: '#/components/responses/401'
      */
     this.router.post('/face-attendance', this.controller.faceAttendance.bind(this.controller));
-    
+
+    /**
+     * @swagger
+     * /attendance/faceMatchLog:
+     *   post:
+     *     summary: Log a face-scan attempt that did not cleanly succeed (FAILED / LOW_CONFIDENCE)
+     *     tags: [Attendance]
+     *     security:
+     *       - bearerAuth: []
+     *     description: Diagnostic log so HR can see why morning face scans are missed.
+     *     requestBody:
+     *       required: true
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             properties:
+     *               outcome: { type: string, enum: [FAILED, LOW_CONFIDENCE] }
+     *               employeeId: { type: string }
+     *               employeeName: { type: string }
+     *               confidence: { type: number }
+     *               mode: { type: string, enum: [ENTRY, EXIT] }
+     *               message: { type: string }
+     *     responses:
+     *       201:
+     *         description: Logged
+     */
+    this.router.post('/faceMatchLog', this.controller.logFaceMatch.bind(this.controller));
+
+    /**
+     * @swagger
+     * /attendance/faceMatchLog/list:
+     *   post:
+     *     summary: List missed / low-confidence face-scan attempts (HR diagnostic)
+     *     tags: [Attendance]
+     *     security:
+     *       - bearerAuth: []
+     *     requestBody:
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             properties:
+     *               page: { type: number }
+     *               pageSize: { type: number }
+     *               outcome: { type: string, enum: [FAILED, LOW_CONFIDENCE] }
+     *               from: { type: string, format: date }
+     *               to: { type: string, format: date }
+     *     responses:
+     *       200:
+     *         description: Face-match log
+     */
+    this.router.post('/faceMatchLog/list', this.controller.listFaceMatchLogs.bind(this.controller));
+
     /**
      * @swagger
      * /attendance/specific:

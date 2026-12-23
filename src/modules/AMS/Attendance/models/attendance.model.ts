@@ -286,8 +286,11 @@ const attendanceModel = prisma.$extends({
       async markAttendance(attendanceData: Attendance & { createdByUserId?: string; updatedByUserId?: string; createLeaveRequest?: boolean; leaveType?: string; leaveReason?: string }) {
         // Use database transaction to prevent race conditions
         return await prisma.$transaction(async (tx: any) => {
-          // Extract audit trail fields and leave-related fields
-          const { createdByUserId, updatedByUserId, createLeaveRequest, leaveType, leaveReason, ...attendanceFields } = attendanceData as any;
+          // Extract audit trail fields and leave-related fields. `mode` (ENTRY/EXIT) is a scan-intent
+          // hint from the face scanner — it is NOT a column, so pull it out of attendanceFields.
+          const { createdByUserId, updatedByUserId, createLeaveRequest, leaveType, leaveReason, mode: rawMode, ...attendanceFields } = attendanceData as any;
+          const scanMode: 'ENTRY' | 'EXIT' | null =
+            rawMode === 'ENTRY' || rawMode === 'EXIT' ? rawMode : null;
           const shouldClearTimes = (status?: string | null) =>
             status === "ABSENT" || status === "ON_LEAVE";
           
@@ -390,22 +393,61 @@ const attendanceModel = prisma.$extends({
             const incomingIsLaterPunch =
               normalizedCheckIn != null && existingAttendance.checkIn != null &&
               normalizedCheckIn.getTime() >= new Date(existingAttendance.checkIn).getTime();
+            // An explicit EXIT-mode scan is ALWAYS a check-out, whatever the stored state. Otherwise
+            // keep the auto-detection: an open check-in (checkIn set, no checkOut) is a check-out for
+            // PRESENT/LATE, or for any status when the incoming punch is later and carries no explicit
+            // checkOut (so an admin bulk re-mark with a day-start checkIn is never mistaken for one).
             const treatAsCheckout =
-              existingHasOpenPunch && (
+              scanMode === 'EXIT' ||
+              (existingHasOpenPunch && (
                 existingAttendance.status === "PRESENT" ||
                 existingAttendance.status === "LATE" ||
                 (attendanceFields.checkOut == null && incomingIsLaterPunch)
-              );
+              ));
             // If attendance already exists with an open check-in, mark it as a checkout
             if (treatAsCheckout) {
               // Record the actual punch time the client sent (the kiosk posts the tap time as
               // `checkIn`); fall back to server-now only when none was supplied. Using the real tap
               // time keeps the check-out accurate even if the mark is synced/processed a bit later.
-              const checkOutTime = normalizedCheckIn ?? new Date();
-              const checkInTime = existingAttendance.checkIn instanceof Date ? existingAttendance.checkIn : new Date(existingAttendance.checkIn);
+              const tapTime = normalizedCheckIn ?? new Date();
+              const storedCheckIn = existingAttendance.checkIn
+                ? (existingAttendance.checkIn instanceof Date ? existingAttendance.checkIn : new Date(existingAttendance.checkIn))
+                : null;
+              const storedCheckOut = existingAttendance.checkOut
+                ? (existingAttendance.checkOut instanceof Date ? existingAttendance.checkOut : new Date(existingAttendance.checkOut))
+                : null;
+              // Never move an already-recorded check-out earlier: keep the latest departure seen.
+              const checkOutTime = storedCheckOut && storedCheckOut.getTime() > tapTime.getTime() ? storedCheckOut : tapTime;
               let checkoutComment = attendanceFields.comment || existingAttendance.comment || '';
 
+              // No stored check-in to pair with (e.g. an EXIT scan on a day whose morning entry was
+              // never captured): record the check-out and flag the row MISSING_CHECKIN for HR. Never
+              // fabricate a check-in from the exit time.
+              if (!storedCheckIn) {
+                const updatedAttendance = await tx.attendance.update({
+                  where: { id: existingAttendance.id },
+                  data: {
+                    checkOut: checkOutTime,
+                    checkIn: null,
+                    status: 'MISSING_CHECKIN',
+                    comment: checkoutComment ? `${checkoutComment}; Check-in missing` : 'Exit scan — check-in missing',
+                    updatedBy: updatedByUserId || null,
+                    updatedAt: new Date(),
+                    previousUpdates: updatedPreviousUpdates,
+                  } as any,
+                });
+                return {
+                  success: true,
+                  message: `Check-out recorded (check-in missing) for ${employee.name} ${employee.surname}!`,
+                  data: updatedAttendance,
+                };
+              }
+
+              const checkInTime = storedCheckIn;
               let effectiveStatus = existingAttendance.status as string;
+              // A row that was flagged MISSING_CHECKIN but now has a real check-in should no longer be
+              // half-day-by-lateness; fall back to PRESENT before the hours recompute below.
+              if (effectiveStatus === 'MISSING_CHECKIN') effectiveStatus = 'PRESENT';
 
               try {
                 const { getShiftEndOnDate } = await import('../../SystemConfig/helper/attendanceStatus.helper');
@@ -512,6 +554,80 @@ const attendanceModel = prisma.$extends({
             };
           }
         
+          // ----- Exit / missed-morning handling when the day has NO row yet -----
+          // A departure scan (mode EXIT), or — when no mode is sent — a FIRST punch that lands within
+          // 2h of the employee's shift end, is a CHECK-OUT with no check-in. Record checkOut and flag
+          // the row MISSING_CHECKIN for HR instead of inventing a very-late HALF_DAY check-in.
+          // Evening/night shifts are unaffected: their shift end is late, so a normal arrival is well
+          // before (shiftEnd - 2h) and is still treated as a check-in. If no shift is configured the
+          // guard cannot run, so we fall through to the normal check-in path.
+          const tapForCreate = normalizedCheckIn ?? new Date();
+          let isExitWithoutCheckIn = scanMode === 'EXIT';
+          if (!isExitWithoutCheckIn && scanMode == null && attendanceFields.status === 'PRESENT' && attendanceFields.checkOut == null) {
+            try {
+              // Use the overnight-aware shift end (relative to the tap): for a night shift (e.g.
+              // 22:00–06:00) this resolves to the NEXT day's 06:00, so a normal 22:00 arrival is well
+              // before (shiftEnd - 2h) and is correctly treated as a check-in, not a missed check-out.
+              const { getShiftEndForAbsentCheck } = await import('../../SystemConfig/helper/attendanceStatus.helper');
+              const shiftEnd = await getShiftEndForAbsentCheck(tx, attendanceFields.employeeId, normalizedDate, tapForCreate);
+              if (shiftEnd) {
+                const guardStart = new Date(shiftEnd.getTime() - 2 * 60 * 60 * 1000);
+                if (tapForCreate.getTime() >= guardStart.getTime()) {
+                  isExitWithoutCheckIn = true;
+                }
+              }
+            } catch (e) {
+              // No shift/config: cannot apply the guard — treat as a normal check-in below.
+            }
+          }
+          if (isExitWithoutCheckIn && !shouldClearTimes(attendanceFields.status)) {
+            const missComment = attendanceFields.comment ? `${attendanceFields.comment}; Check-in missing` : 'Exit scan — check-in missing';
+            const missData = {
+              ...attendanceFields,
+              status: 'MISSING_CHECKIN',
+              date: normalizedDate,
+              checkIn: null,
+              checkOut: tapForCreate,
+              comment: missComment,
+              createdBy: createdByUserId || null,
+              previousUpdates: [],
+            } as any;
+            try {
+              const created = await tx.attendance.create({ data: missData });
+              return {
+                success: true,
+                message: `Check-out recorded (check-in missing) for ${employee.name} ${employee.surname}!`,
+                data: created,
+              };
+            } catch (e: any) {
+              if (e?.code !== 'P2002') throw e;
+              // Lost the day-guard race (e.g. the absent-cron created a row this instant). Attach the
+              // check-out to the winning row if it has none.
+              const winner = await tx.attendance.findFirst({
+                where: { employeeId: attendanceFields.employeeId, date: { gte: todayStart, lt: todayEnd }, isDeleted: null },
+              });
+              if (!winner) throw e;
+              if (!winner.checkOut) {
+                const upd = await tx.attendance.update({
+                  where: { id: winner.id },
+                  data: {
+                    checkOut: tapForCreate,
+                    status: winner.checkIn ? winner.status : 'MISSING_CHECKIN',
+                    comment: missComment,
+                    updatedBy: updatedByUserId || null,
+                    updatedAt: new Date(),
+                  } as any,
+                });
+                return {
+                  success: true,
+                  message: `Check-out recorded (check-in missing) for ${employee.name} ${employee.surname}!`,
+                  data: upd,
+                };
+              }
+              return { success: true, message: `Attendance already marked for ${employee.name} ${employee.surname}`, data: winner };
+            }
+          }
+
           // If no existing attendance, resolve PRESENT vs LATE using shift + system config
           let effectiveStatus = attendanceFields.status;
           if (effectiveStatus === 'PRESENT' && !shouldClearTimes(effectiveStatus)) {

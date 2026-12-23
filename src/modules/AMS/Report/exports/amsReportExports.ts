@@ -28,6 +28,7 @@ export const MONTHLY_COLUMNS: Col[] = [
   { header: "Half", key: "halfDays", width: 7, align: "right" },
   { header: "Absent", key: "absentDays", width: 8, align: "right" },
   { header: "On leave", key: "onLeaveDays", width: 8, align: "right" },
+  { header: "Missing in", key: "missingCheckinDays", width: 9, align: "right" },
   { header: "Leave types (mo)", key: "leaveTypes", width: 18 },
   { header: "Leaves yr", key: "leavesTakenYear", width: 9, align: "right" },
   { header: "Entitlement", key: "leaveEntitlementYear", width: 11, align: "right" },
@@ -38,7 +39,7 @@ export const MONTHLY_COLUMNS: Col[] = [
   { header: "Remark", key: "remark", width: 26 },
 ];
 
-const TOTAL_KEYS = ["presentDays", "lateDays", "totalLateMinutes", "halfDays", "absentDays", "onLeaveDays", "leavesTakenYear", "leaveEntitlementYear", "remainingLeaveYear", "shortEarlyLeaves"];
+const TOTAL_KEYS = ["presentDays", "lateDays", "totalLateMinutes", "halfDays", "absentDays", "onLeaveDays", "missingCheckinDays", "leavesTakenYear", "leaveEntitlementYear", "remainingLeaveYear", "shortEarlyLeaves"];
 
 /** Flatten a computed monthly row into display strings for export/table. */
 export function toDisplayRow(r: any): Record<string, any> {

@@ -13,7 +13,7 @@ import HrPolicyService from "../../../HR/Policy/services/hrPolicy.service";
 import { EXPORT_CAP } from "../../../../core/export/tableExport";
 
 const TZ = "Asia/Karachi";
-const STATUS = ["PRESENT", "LATE", "HALF_DAY", "ABSENT", "ON_LEAVE", "HOLIDAYS"] as const;
+const STATUS = ["PRESENT", "LATE", "HALF_DAY", "ABSENT", "ON_LEAVE", "HOLIDAYS", "MISSING_CHECKIN"] as const;
 
 export interface MonthlyFilters {
   year: number; month: number; // month 1-12
@@ -163,7 +163,7 @@ class AmsReportService {
     for (const e of list) {
       const att = attByEmp.get(e.id) || [];
       const shift = shiftByEmp.get(e.id);
-      const counts: Record<string, number> = { PRESENT: 0, LATE: 0, HALF_DAY: 0, ABSENT: 0, ON_LEAVE: 0, HOLIDAYS: 0 };
+      const counts: Record<string, number> = { PRESENT: 0, LATE: 0, HALF_DAY: 0, ABSENT: 0, ON_LEAVE: 0, HOLIDAYS: 0, MISSING_CHECKIN: 0 };
       let lateMinutes = 0;
       let earlyLeaves = 0;
       for (const a of att) {
@@ -204,7 +204,7 @@ class AmsReportService {
         joiningDate: e.joiningDate, serviceLength: serviceLength(new Date(e.joiningDate), end),
         policyGroup: snap.band, status: e.status,
         presentDays: counts.PRESENT, lateDays: counts.LATE, totalLateMinutes: lateMinutes,
-        halfDays: counts.HALF_DAY, absentDays: counts.ABSENT, onLeaveDays: counts.ON_LEAVE,
+        halfDays: counts.HALF_DAY, absentDays: counts.ABSENT, onLeaveDays: counts.ON_LEAVE, missingCheckinDays: counts.MISSING_CHECKIN,
         leavesThisMonthByType, leavesThisMonth: Object.values(leavesThisMonthByType).reduce((s, n) => s + n, 0),
         leavesTakenYear, leaveEntitlementYear: entitlement, remainingLeaveYear: Math.max(0, entitlement - leavesTakenYear),
         medicalEligible, holidaysWeeklyOffs: holidayCount, shortEarlyLeaves: earlyLeaves,
@@ -213,7 +213,7 @@ class AmsReportService {
       rows.push(row);
 
       totals.presentDays += row.presentDays; totals.lateDays += row.lateDays; totals.totalLateMinutes += row.totalLateMinutes;
-      totals.halfDays += row.halfDays; totals.absentDays += row.absentDays; totals.onLeaveDays += row.onLeaveDays;
+      totals.halfDays += row.halfDays; totals.absentDays += row.absentDays; totals.onLeaveDays += row.onLeaveDays; totals.missingCheckinDays += row.missingCheckinDays;
       totals.leavesThisMonth += row.leavesThisMonth; totals.leavesTakenYear += row.leavesTakenYear;
       totals.leaveEntitlementYear += row.leaveEntitlementYear; totals.remainingLeaveYear += row.remainingLeaveYear;
       totals.shortEarlyLeaves += row.shortEarlyLeaves; totals.employees += 1;
@@ -261,7 +261,7 @@ class AmsReportService {
   }
 
   private emptyTotals() {
-    return { employees: 0, presentDays: 0, lateDays: 0, totalLateMinutes: 0, halfDays: 0, absentDays: 0, onLeaveDays: 0, leavesThisMonth: 0, leavesTakenYear: 0, leaveEntitlementYear: 0, remainingLeaveYear: 0, shortEarlyLeaves: 0, workingDays: 0, holidaysWeeklyOffs: 0, monthHolidays: 0, monthSundays: 0 };
+    return { employees: 0, presentDays: 0, lateDays: 0, totalLateMinutes: 0, halfDays: 0, absentDays: 0, onLeaveDays: 0, missingCheckinDays: 0, leavesThisMonth: 0, leavesTakenYear: 0, leaveEntitlementYear: 0, remainingLeaveYear: 0, shortEarlyLeaves: 0, workingDays: 0, holidaysWeeklyOffs: 0, monthHolidays: 0, monthSundays: 0 };
   }
 
   /** Header meta for the monthly PDF: who generated it and a human label for the active filters. */
@@ -310,12 +310,12 @@ class AmsReportService {
     const byDay = new Map<string, Record<string, number>>();
     for (const r of rows) {
       const key = formatInTimeZone(new Date(r.date), TZ, "yyyy-MM-dd");
-      const rec = byDay.get(key) || { PRESENT: 0, LATE: 0, HALF_DAY: 0, ABSENT: 0, ON_LEAVE: 0, HOLIDAYS: 0 };
+      const rec = byDay.get(key) || { PRESENT: 0, LATE: 0, HALF_DAY: 0, ABSENT: 0, ON_LEAVE: 0, HOLIDAYS: 0, MISSING_CHECKIN: 0 };
       rec[r.status] = (rec[r.status] || 0) + 1; byDay.set(key, rec);
     }
     return Array.from(byDay.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([date, c]) => ({
-      date, present: c.PRESENT, late: c.LATE, halfDay: c.HALF_DAY, absent: c.ABSENT, onLeave: c.ON_LEAVE,
-      total: c.PRESENT + c.LATE + c.HALF_DAY + c.ABSENT + c.ON_LEAVE,
+      date, present: c.PRESENT, late: c.LATE, halfDay: c.HALF_DAY, absent: c.ABSENT, onLeave: c.ON_LEAVE, missingCheckin: c.MISSING_CHECKIN,
+      total: c.PRESENT + c.LATE + c.HALF_DAY + c.ABSENT + c.ON_LEAVE + c.MISSING_CHECKIN,
     }));
   }
 

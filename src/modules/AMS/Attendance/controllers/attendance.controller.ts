@@ -74,6 +74,21 @@ class AttendanceController extends BaseController<AttendanceService> {
     await this.handleRequest(operation, res, { successMessage: "Attendances retrieved successfully!" });
   }
 
+  // Scanner posts a face-match attempt that did not cleanly succeed (FAILED / LOW_CONFIDENCE).
+  async logFaceMatch(req: Request, res: Response) {
+    const userId = (req as Request & { userId?: string }).userId;
+    const { outcome, employeeId, employeeName, confidence, mode, message } = req.body || {};
+    const operation = () => this.service.logFaceMatch({ outcome, employeeId, employeeName, confidence, mode, message }, userId);
+    await this.handleRequest(operation, res, { successMessage: "Face-match attempt logged", statusCode: 201 });
+  }
+
+  // HR diagnostic list of missed / low-confidence face scans.
+  async listFaceMatchLogs(req: Request, res: Response) {
+    const { page, pageSize, outcome, from, to } = req.body || {};
+    const operation = () => this.service.listFaceMatchLogs({ page, pageSize, outcome, from, to });
+    await this.handleRequest(operation, res, { successMessage: "Face-match log retrieved" });
+  }
+
   async getSpecificTypeAttendances(req: Request, res: Response) {
     const { type, employeeId } = req.body;
     const operation = () =>

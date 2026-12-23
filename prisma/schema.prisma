@@ -371,6 +371,7 @@ enum AttendanceStatus {
   ON_LEAVE
   HALF_DAY
   HOLIDAYS
+  MISSING_CHECKIN // exit/departure scan recorded a check-out but no check-in was captured — needs HR to reconcile
 }
 
 model LeaveRequest {
@@ -1683,6 +1684,27 @@ model FaceCaptureLink {
   usedAt      DateTime?
 
   @@index([employeeId, createdAt])
+}
+
+// Diagnostic log of face-scan recognition attempts that did NOT cleanly succeed: a FAILED match
+// (no employee returned) or a LOW_CONFIDENCE success (confidence below the scanner threshold). Lets
+// HR see why morning scans are missed. Written by the scanner via /attendance/faceMatchLog. This is
+// an append-only log (excluded from the central AuditLog to avoid audit spam).
+model FaceMatchLog {
+  id           String    @id @default(uuid()) @db.VarChar(36)
+  outcome      String    @db.VarChar(20) // FAILED | LOW_CONFIDENCE
+  employeeId   String?   @db.VarChar(36) // best-guess employee on a low-confidence match (null when no match)
+  employeeName String?   // snapshot of the guessed employee name/code for display
+  confidence   Float? // recognition score 0..1 (null when the matcher returned no score)
+  mode         String?   @db.VarChar(10) // ENTRY | EXIT scan mode at the time
+  operatorId   String?   @db.VarChar(36) // user operating the scanner (from auth)
+  message      String? // matcher message (e.g. "No matching face found")
+  createdAt    DateTime  @default(now())
+  isDeleted    DateTime?
+
+  @@index([createdAt])
+  @@index([employeeId, createdAt])
+  @@index([outcome, createdAt])
 }
 
 // One uploaded set of face photos. Files live on disk under uploads/face-captures/<employeeId>/<id>/

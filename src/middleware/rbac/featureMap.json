@@ -254,6 +254,16 @@
     "feature": "attendance.markAttendance.*",
     "kind": "create"
   },
+  "POST /attendance/faceMatchLog": {
+    "access": "feature",
+    "feature": "attendance.markAttendance.*",
+    "kind": "create"
+  },
+  "POST /attendance/faceMatchLog/list": {
+    "access": "feature",
+    "feature": "attendance.read.*",
+    "kind": "read"
+  },
   "GET /attendance/get": {
     "access": "feature",
     "feature": "attendance.read.*",

@@ -64,6 +64,62 @@ return await attendanceModel.attendance.markFaceAttendance(image);
     return await attendanceModel.attendance.markAttendance(attendanceData);
   }
 
+  /** Record a face-scan attempt that did not cleanly succeed (FAILED / LOW_CONFIDENCE) so HR can see
+   *  why morning scans are missed. operatorId comes from the authenticated scanner user. */
+  async logFaceMatch(
+    data: { outcome?: string; employeeId?: string | null; employeeName?: string | null; confidence?: number | null; mode?: string | null; message?: string | null },
+    operatorId?: string
+  ) {
+    const outcome = data.outcome === 'LOW_CONFIDENCE' ? 'LOW_CONFIDENCE' : 'FAILED';
+    return await prisma.faceMatchLog.create({
+      data: {
+        outcome,
+        employeeId: data.employeeId || null,
+        employeeName: data.employeeName ? String(data.employeeName).slice(0, 191) : null,
+        confidence: typeof data.confidence === 'number' && isFinite(data.confidence) ? data.confidence : null,
+        mode: data.mode === 'ENTRY' || data.mode === 'EXIT' ? data.mode : null,
+        operatorId: operatorId || null,
+        message: data.message ? String(data.message).slice(0, 500) : null,
+      },
+    });
+  }
+
+  /** Paginated face-match log for the HR diagnostic list, enriched with employee + operator codes. */
+  async listFaceMatchLogs(opts: { page?: number; pageSize?: number; outcome?: string; from?: Date | string | null; to?: Date | string | null } = {}) {
+    const size = Math.min(Math.max(1, Number(opts.pageSize) || 20), 100);
+    const page = Math.max(1, Number(opts.page) || 1);
+    const where: any = { isDeleted: null };
+    if (opts.outcome === 'FAILED' || opts.outcome === 'LOW_CONFIDENCE') where.outcome = opts.outcome;
+    if (opts.from || opts.to) {
+      where.createdAt = {};
+      if (opts.from) where.createdAt.gte = new Date(opts.from);
+      if (opts.to) where.createdAt.lte = new Date(opts.to);
+    }
+    const [rows, totalSize] = await Promise.all([
+      prisma.faceMatchLog.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * size, take: size }),
+      prisma.faceMatchLog.count({ where }),
+    ]);
+    // Resolve display names without relying on Prisma relation names: map employee ids and the
+    // operator users' employee ids to employee code/name in one lookup.
+    const guessEmpIds = rows.map((r: any) => r.employeeId).filter(Boolean) as string[];
+    const opUserIds = Array.from(new Set(rows.map((r: any) => r.operatorId).filter(Boolean))) as string[];
+    const opUsers = opUserIds.length
+      ? await prisma.user.findMany({ where: { id: { in: opUserIds } }, select: { id: true, employeeId: true } })
+      : [];
+    const allEmpIds = Array.from(new Set([...guessEmpIds, ...opUsers.map((u: any) => u.employeeId).filter(Boolean)]));
+    const emps = allEmpIds.length
+      ? await prisma.employee.findMany({ where: { id: { in: allEmpIds as string[] } }, select: { id: true, code: true, name: true, surname: true } })
+      : [];
+    const empById = new Map(emps.map((e: any) => [e.id, e]));
+    const opEmpByUser = new Map(opUsers.map((u: any) => [u.id, u.employeeId ? empById.get(u.employeeId) || null : null]));
+    const data = rows.map((r: any) => ({
+      ...r,
+      employee: r.employeeId ? empById.get(r.employeeId) || null : null,
+      operator: r.operatorId ? opEmpByUser.get(r.operatorId) || null : null,
+    }));
+    return { data, totalSize, page, pageSize: size };
+  }
+
   async bulkMarkLeave(
     employeeIds: string[],
     date: Date,

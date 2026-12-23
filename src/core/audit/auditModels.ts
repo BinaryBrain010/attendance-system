@@ -31,6 +31,8 @@ export const AUDIT_EXCLUDE = new Set<string>([
   "ImpersonationSession",
   // GatePassStatusHistory IS the status log; the GatePass status change itself is already audited.
   "GatePassStatusHistory",
+  // FaceMatchLog is itself an append-only diagnostic log of scan attempts — no per-row audit.
+  "FaceMatchLog",
 ]);
 
 // Write operations the extension acts on. Reads are passed straight through.
