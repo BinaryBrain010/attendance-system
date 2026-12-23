@@ -54,7 +54,9 @@ async function main() {
     const propHrs = (propCo.getTime() - ci.getTime()) / 3_600_000;
     let needsReview = false, reason = "";
     if (dayGap !== 1) { needsReview = true; reason = `multi-day gap (${dayGap}d)`; }
-    if (!(propHrs > 0 && propHrs <= 16)) { needsReview = true; reason = (reason ? reason + "; " : "") + `snapped span ${propHrs.toFixed(1)}h implausible`; }
+    // Auto-apply only a confidently-normal workday span; shorter/longer go to HR review (may be a
+    // double-scan or a wrong time-of-day, not just a wrong day).
+    if (!(propHrs >= 4 && propHrs <= 14)) { needsReview = true; reason = (reason ? reason + "; " : "") + `snapped span ${propHrs.toFixed(1)}h outside 4-14h`; }
     plans.push({ id: r.id, emp: `${r.emp} ${r.fullname}`, curHrs, dayGap, ci, co, propCo, propHrs, needsReview, reason });
   }
 
@@ -70,7 +72,7 @@ async function main() {
   fs.writeFileSync(outPath, lines.join("\r\n") + "\r\n");
 
   console.log(`[repairCheckoutDate] scanned ${rows.length} rows with >24h span.`);
-  console.log(`[repairCheckoutDate] auto-fixable (gap=1, plausible): ${auto.length}; needs-review: ${review.length}.`);
+  console.log(`[repairCheckoutDate] auto-fixable (gap=1, 4-14h): ${auto.length}; needs-review: ${review.length}.`);
   console.log(`[repairCheckoutDate] CSV: ${outPath}`);
 
   if (!APPLY) { console.log("[repairCheckoutDate] DRY RUN — no changes written. Re-run with --apply --allow-remote to apply (auto-fixable only)."); await prisma.$disconnect(); return; }
