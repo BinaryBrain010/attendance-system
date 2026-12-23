@@ -9,6 +9,7 @@ import {
 
 import { AttendanceStatus, Employee } from "@prisma/client";
 import { convertToPST } from "../helper/date.helper";
+import { anchorTimeToPktDay, anchorCheckOutToRow } from "../helper/attendanceTime.helper";
 
 // Pakistan timezone constant
 const PAKISTAN_TIMEZONE = 'Asia/Karachi';
@@ -416,8 +417,11 @@ const attendanceModel = prisma.$extends({
               const storedCheckOut = existingAttendance.checkOut
                 ? (existingAttendance.checkOut instanceof Date ? existingAttendance.checkOut : new Date(existingAttendance.checkOut))
                 : null;
+              // Anchor the tap to the ROW'S OWN PKT day (never today / next day); overnight shifts are
+              // the only case the check-out rolls to the next day (handled inside anchorCheckOutToRow).
+              const anchoredTap = anchorCheckOutToRow(normalizedDate, storedCheckIn, tapTime, systemTimezone);
               // Never move an already-recorded check-out earlier: keep the latest departure seen.
-              const checkOutTime = storedCheckOut && storedCheckOut.getTime() > tapTime.getTime() ? storedCheckOut : tapTime;
+              const checkOutTime = storedCheckOut && storedCheckOut.getTime() > anchoredTap.getTime() ? storedCheckOut : anchoredTap;
               let checkoutComment = attendanceFields.comment || existingAttendance.comment || '';
 
               // No stored check-in to pair with (e.g. an EXIT scan on a day whose morning entry was
@@ -647,13 +651,20 @@ const attendanceModel = prisma.$extends({
 
           // If no existing attendance, proceed to create with normalized date
           const clearTimesOnCreate = shouldClearTimes(effectiveStatus);
+          // A check-in is only fabricated (server-now) for a genuine presence mark. For a non-worked
+          // status created WITHOUT a check-in (e.g. the 23:55 absent/holiday cron), never stamp the run
+          // time as a check-in — that was the "HOLIDAYS shows 11:55 PM" bug. A supplied check-in is
+          // anchored to the row's own PKT day.
+          const presenceCreate = effectiveStatus === 'PRESENT' || effectiveStatus === 'LATE' || effectiveStatus === 'HALF_DAY';
           const createData = {
             ...attendanceFields,
             status: effectiveStatus,
             date: normalizedDate, // Use normalized date (start of day in Pakistan timezone)
             checkIn: clearTimesOnCreate
               ? null
-              : normalizedCheckIn ?? new Date(),
+              : normalizedCheckIn
+                ? anchorTimeToPktDay(normalizedDate, normalizedCheckIn, systemTimezone)
+                : (presenceCreate ? new Date() : null),
             comment: attendanceFields.comment || '',
             createdBy: createdByUserId || null,
             previousUpdates: [],
@@ -1510,6 +1521,23 @@ ORDER BY
           updateData.checkOut = null;
         } else if (updateData.checkOut === undefined || updateData.checkOut === null || updateData.checkOut === '') {
           delete updateData.checkOut;
+        }
+
+        // Anchor any concrete punch time to the ROW'S OWN PKT day. The admin edit form's time picker
+        // defaults to TODAY'S date, so editing a past row's check-out used to stamp today's day on it
+        // (→ 24h+ "hours", or multi-day gaps). Rebuild each supplied time on the row's date, in PKT;
+        // an overnight shift is the only case the check-out may roll to the next day.
+        const rowDate = currentAttendance.date ? new Date(currentAttendance.date) : null;
+        if (rowDate) {
+          if (updateData.checkIn != null && updateData.checkIn !== '') {
+            updateData.checkIn = anchorTimeToPktDay(rowDate, new Date(updateData.checkIn), PAKISTAN_TIMEZONE);
+          }
+          if (updateData.checkOut != null && updateData.checkOut !== '') {
+            const ciRef = updateData.checkIn != null
+              ? new Date(updateData.checkIn)
+              : (currentAttendance.checkIn ? new Date(currentAttendance.checkIn) : null);
+            updateData.checkOut = anchorCheckOutToRow(rowDate, ciRef, new Date(updateData.checkOut), PAKISTAN_TIMEZONE);
+          }
         }
 
         // Update the attendance data

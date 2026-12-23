@@ -1,6 +1,7 @@
 import * as ExcelJS from 'exceljs';
 import * as fs from 'fs';
 import * as path from 'path';
+import { computeWorkedHours, formatWorkedHours, isPresentStatus } from '../modules/AMS/Attendance/helper/attendanceTime.helper';
 
 // Define interface for attendance data to improve type safety
 interface AttendanceRecord {
@@ -74,6 +75,7 @@ export class AttendanceExcelUtility {
       { header: 'Average Hours/Day', key: 'avgHours', width: 18 },
       { header: 'Present Days', key: 'presentDays', width: 15 },
       { header: 'Late Check-ins', key: 'lateDays', width: 15 },
+      { header: 'Half Days', key: 'halfDays', width: 12 },
       { header: 'First Check-in', key: 'firstDate', width: 15 },
       { header: 'Last Check-in', key: 'lastDate', width: 15 },
     ];
@@ -85,8 +87,10 @@ export class AttendanceExcelUtility {
       
       const firstRecord = records[0];
       const totalDays = records.length;
-      const presentDays = records.filter((r) => r.status === 'PRESENT').length;
+      // Present = physically present (PRESENT + LATE + HALF_DAY); Late and Half shown separately.
+      const presentDays = records.filter((r) => isPresentStatus(r.status)).length;
       const lateDays = records.filter((r) => r.status === 'LATE').length;
+      const halfDays = records.filter((r) => r.status === 'HALF_DAY').length;
       const avgHours = this.calculateAverageHoursForEmployee(records);
       
       // Sort records by date for finding first and last
@@ -105,6 +109,7 @@ export class AttendanceExcelUtility {
         avgHours: `${avgHours}h`,
         presentDays: presentDays,
         lateDays: lateDays,
+        halfDays: halfDays,
         firstDate: firstDate
           ? firstDate.toLocaleDateString('en-US', {
               year: 'numeric',
@@ -136,8 +141,9 @@ export class AttendanceExcelUtility {
       fullName: `${Object.keys(employeeGroups).length} Employees`,
       totalDays: attendanceData.length,
       avgHours: `${this.calculateAverageHours(attendanceData)}h`,
-      presentDays: attendanceData.filter((r) => r.status === 'PRESENT').length,
+      presentDays: attendanceData.filter((r) => isPresentStatus(r.status)).length,
       lateDays: attendanceData.filter((r) => r.status === 'LATE').length,
+      halfDays: attendanceData.filter((r) => r.status === 'HALF_DAY').length,
     });
     
     // Style total row
@@ -168,12 +174,9 @@ export class AttendanceExcelUtility {
       const checkInTime = record.checkIn ? this.convertToTimezone(record.checkIn, this.timezone) : null;
       const checkOutTime = record.checkOut ? this.convertToTimezone(record.checkOut, this.timezone) : null;
       
-      let hoursWorked = '-';
-      if (checkInTime && checkOutTime) {
-        const diff = (checkOutTime.getTime() - checkInTime.getTime()) / (1000 * 60 * 60);
-        hoursWorked = diff.toFixed(1);
-      }
-      
+      // Shared helper: never shows > 24h — flags "Check times" for an impossible span instead.
+      const hoursWorked = formatWorkedHours(record.checkIn, record.checkOut);
+
       worksheet.addRow({
         code: record.code || '',
         fullName: `${record.employeeName} ${record.employeeSurname}`,
@@ -264,7 +267,7 @@ export class AttendanceExcelUtility {
       
       const employeeCodes = new Set(records.map((r) => r.code));
       const totalRecords = records.length;
-      const presentRecords = records.filter((r) => r.status === 'PRESENT').length;
+      const presentRecords = records.filter((r) => isPresentStatus(r.status)).length;
       const lateRecords = records.filter((r) => r.status === 'LATE').length;
       const avgHours = this.calculateAverageHours(records);
       
@@ -283,7 +286,7 @@ export class AttendanceExcelUtility {
     
     // Add total row
     const totalEmployeeCodes = new Set(attendanceData.map((r) => r.code));
-    const totalPresentRecords = attendanceData.filter((r) => r.status === 'PRESENT').length;
+    const totalPresentRecords = attendanceData.filter((r) => isPresentStatus(r.status)).length;
     const totalLateRecords = attendanceData.filter((r) => r.status === 'LATE').length;
     
     const totalRow = worksheet.addRow({
@@ -401,21 +404,13 @@ export class AttendanceExcelUtility {
   private calculateAverageHours(data: AttendanceRecord[]): string {
     let totalHours = 0;
     let validRecords = 0;
-    
+
     data.forEach((record) => {
-      if (record.checkIn && record.checkOut) {
-        const checkInTime = this.convertToTimezone(record.checkIn, this.timezone);
-        const checkOutTime = this.convertToTimezone(record.checkOut, this.timezone);
-        const hours = (checkOutTime.getTime() - checkInTime.getTime()) / (1000 * 60 * 60);
-        
-        if (hours > 0 && hours < 24) {
-          // Filter out potentially erroneous records
-          totalHours += hours;
-          validRecords++;
-        }
-      }
+      // Shared helper drops impossible spans (<0 or >24h) so one bad row never skews the average.
+      const w = computeWorkedHours(record.checkIn as any, record.checkOut as any);
+      if (w.valid && w.hours! > 0) { totalHours += w.hours!; validRecords++; }
     });
-    
+
     return validRecords > 0 ? (totalHours / validRecords).toFixed(1) : '0.0';
   }
 

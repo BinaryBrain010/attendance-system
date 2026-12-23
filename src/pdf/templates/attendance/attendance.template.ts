@@ -1,4 +1,5 @@
 import { TDocumentDefinitions, Content, ContentStack, ContentColumns, ContentTable, Margins } from "pdfmake/interfaces";
+import { computeWorkedHours, formatWorkedHours, isPresentStatus } from "../../../modules/AMS/Attendance/helper/attendanceTime.helper";
 
 export const generateAttendanceTemplate = (
   data: any[],
@@ -172,12 +173,9 @@ export const generateAttendanceTemplate = (
       const checkInTime = record.checkIn ? convertToTimezone(record.checkIn, timezone) : null;
       const checkOutTime = record.checkOut ? convertToTimezone(record.checkOut, timezone) : null;
       
-      let hoursWorked = '-';
-      if (checkInTime && checkOutTime) {
-        const diff = (checkOutTime.getTime() - checkInTime.getTime()) / (1000 * 60 * 60);
-        hoursWorked = diff.toFixed(1);
-      }
-      
+      // Single source of truth for worked hours; never shows > 24h — flags "Check times" instead.
+      const hoursWorked = formatWorkedHours(record.checkIn, record.checkOut);
+
       tableBody.push([
         {
           text: (index + 1).toString(),
@@ -256,9 +254,14 @@ export const generateAttendanceTemplate = (
     
     // Calculate employee-specific statistics
     const totalAttendanceDays = employeeRecords.length;
-    const presentDays = employeeRecords.filter(r => r.status === 'PRESENT').length;
+    // "Present" means physically present: PRESENT + LATE + HALF_DAY. Late and Half-day are also shown
+    // on their own so a day is never silently dropped (previously Present counted only status PRESENT,
+    // so an all-LATE month read "Present: 0").
+    const presentDays = employeeRecords.filter(r => isPresentStatus(r.status)).length;
+    const lateDays = employeeRecords.filter(r => r.status === 'LATE').length;
+    const halfDays = employeeRecords.filter(r => r.status === 'HALF_DAY').length;
     const avgHours = calculateAverageHoursForEmployee(employeeRecords, timezone);
-    
+
     const employeeStats: ContentColumns = {
       columns: [
         {
@@ -268,6 +271,16 @@ export const generateAttendanceTemplate = (
         },
         {
           text: `Present: ${presentDays}`,
+          style: 'employeeStats',
+          width: '*'
+        },
+        {
+          text: `Late: ${lateDays}`,
+          style: 'employeeStats',
+          width: '*'
+        },
+        {
+          text: `Half day: ${halfDays}`,
           style: 'employeeStats',
           width: '*'
         },
@@ -555,43 +568,23 @@ function convertToTimezone(timestamp: string | Date, timezone: string): Date {
 }
 
 // Helper functions with timezone support
-function calculateAverageHours(data: any[], timezone: string): string {
+function calculateAverageHours(data: any[], _timezone: string): string {
   let totalHours = 0;
   let validRecords = 0;
-  
   data.forEach(record => {
-    if (record.checkIn && record.checkOut) {
-      const checkInTime = convertToTimezone(record.checkIn, timezone);
-      const checkOutTime = convertToTimezone(record.checkOut, timezone);
-      const hours = (checkOutTime.getTime() - checkInTime.getTime()) / (1000 * 60 * 60);
-      
-      if (hours > 0 && hours < 24) { // Filter out potentially erroneous records
-        totalHours += hours;
-        validRecords++;
-      }
-    }
+    const w = computeWorkedHours(record.checkIn, record.checkOut);
+    if (w.valid && w.hours! > 0) { totalHours += w.hours!; validRecords++; }
   });
-  
   return validRecords > 0 ? (totalHours / validRecords).toFixed(1) : "0.0";
 }
 
-function calculateAverageHoursForEmployee(records: any[], timezone: string): string {
+function calculateAverageHoursForEmployee(records: any[], _timezone: string): string {
   let totalHours = 0;
   let validRecords = 0;
-  
   records.forEach(record => {
-    if (record.checkIn && record.checkOut) {
-      const checkInTime = convertToTimezone(record.checkIn, timezone);
-      const checkOutTime = convertToTimezone(record.checkOut, timezone);
-      const hours = (checkOutTime.getTime() - checkInTime.getTime()) / (1000 * 60 * 60);
-      
-      if (hours > 0 && hours < 24) {
-        totalHours += hours;
-        validRecords++;
-      }
-    }
+    const w = computeWorkedHours(record.checkIn, record.checkOut);
+    if (w.valid && w.hours! > 0) { totalHours += w.hours!; validRecords++; }
   });
-  
   return validRecords > 0 ? (totalHours / validRecords).toFixed(1) : "0.0";
 }
 
