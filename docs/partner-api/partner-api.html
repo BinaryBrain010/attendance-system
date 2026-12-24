@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Okasha Smart — Partner Catalogue API</title>
+<style>
+  :root { --fg:#1c2530; --muted:#5b6673; --bg:#ffffff; --card:#f6f8fa; --line:#e2e8f0; --accent:#0b7285; --code:#0f172a; --codebg:#f1f5f9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.65 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:860px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-size:28px; margin:0 0 4px; } h2 { font-size:21px; margin:38px 0 10px; padding-top:10px; border-top:1px solid var(--line); }
+  h3 { font-size:16px; margin:22px 0 6px; } p { margin:10px 0; } .muted { color:var(--muted); }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; background:var(--codebg); color:var(--code); padding:2px 5px; border-radius:4px; }
+  pre { background:var(--code); color:#e6edf3; padding:14px 16px; border-radius:8px; overflow:auto; font-size:12.5px; line-height:1.5; }
+  pre code { background:none; color:inherit; padding:0; }
+  .endpoint { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:14px 0; }
+  .method { display:inline-block; font-weight:700; font-size:12px; color:#fff; background:var(--accent); padding:2px 8px; border-radius:4px; margin-right:8px; letter-spacing:.5px; }
+  table { border-collapse:collapse; width:100%; margin:10px 0; font-size:14px; }
+  th,td { text-align:left; border-bottom:1px solid var(--line); padding:7px 8px; vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .note { background:#fff8e1; border:1px solid #f1d98a; border-radius:8px; padding:10px 14px; margin:14px 0; }
+  .accent { color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Okasha Smart — Partner Catalogue API</h1>
+  <p class="muted">Version 1 · Read-only catalogue access for approved partners.</p>
+
+  <p>This API lets an approved partner read the Okasha Smart product catalogue and keep a local copy in
+  sync. It is read-only: you cannot change any data. Every request is authenticated with an API key and
+  is rate limited and logged.</p>
+
+  <div class="note"><strong>Base URL.</strong> Your integration contact will give you the production base
+  URL (shown below as <code>{BASE}</code>, e.g. <code>https://api.okashasmart.pk</code>). All paths in this
+  document are relative to it.</div>
+
+  <h2>Authentication</h2>
+  <p>Send your key in the <code>X-API-Key</code> header on every request. Keep it secret; treat it like a
+  password. If a key is compromised, tell us and we will revoke and reissue it.</p>
+  <pre><code>curl -H "X-API-Key: pk_your_key_here" \
+     "{BASE}/partner/v1/products?page=1&amp;limit=50"</code></pre>
+  <table>
+    <tr><th>Situation</th><th>Response</th></tr>
+    <tr><td>Missing <code>X-API-Key</code></td><td><code>401</code> Missing X-API-Key header.</td></tr>
+    <tr><td>Unknown or revoked key</td><td><code>401</code> Invalid or revoked API key.</td></tr>
+    <tr><td>Account suspended / IP not allowed</td><td><code>403</code></td></tr>
+    <tr><td>Too many requests</td><td><code>429</code> (slow down and retry)</td></tr>
+  </table>
+  <p class="muted">Errors use the shape <code>{ "error": { "status": 401, "message": "..." } }</code>.</p>
+
+  <h2>Endpoints</h2>
+
+  <div class="endpoint">
+    <p><span class="method">GET</span><code>{BASE}/partner/v1/products</code></p>
+    <p>Paged list of active, published products.</p>
+    <table>
+      <tr><th>Query</th><th>Default</th><th>Notes</th></tr>
+      <tr><td><code>page</code></td><td>1</td><td>1-based</td></tr>
+      <tr><td><code>limit</code></td><td>50</td><td>max 200</td></tr>
+      <tr><td><code>updatedSince</code></td><td>—</td><td>optional ISO-8601; only products changed at/after this time</td></tr>
+    </table>
+    <pre><code>{
+  "data": [
+    {
+      "sku": "OKS-APPL-001",
+      "name": "Air Purifier X600",
+      "brand": "Okasha",
+      "category": "Appliances &amp; Sensors",
+      "description": "…",
+      "price": 24999,
+      "compareAtPrice": null,
+      "stockStatus": "in_stock",
+      "quantity": 42,
+      "images": [{ "url": "https://…", "isPrimary": true }],
+      "updatedAt": "2026-12-24T09:15:00.000Z"
+    }
+  ],
+  "page": 1, "limit": 50, "total": 128
+}</code></pre>
+    <p class="muted"><code>price</code> is in the smallest currency unit (paisa-less integer rupees, as stored).
+    <code>quantity</code> is present only when the product tracks stock. <code>compareAtPrice</code> is
+    reserved for a future list price and is currently always <code>null</code>.</p>
+  </div>
+
+  <div class="endpoint">
+    <p><span class="method">GET</span><code>{BASE}/partner/v1/products/:sku</code></p>
+    <p>A single product by SKU. Returns <code>404</code> if it is not an active product in your catalogue.</p>
+    <pre><code>{ "data": { "sku": "OKS-APPL-001", "name": "Air Purifier X600", "price": 24999, "stockStatus": "in_stock", "images": [ … ], … } }</code></pre>
+  </div>
+
+  <div class="endpoint">
+    <p><span class="method">GET</span><code>{BASE}/partner/v1/changes</code></p>
+    <p>A delta feed so you can sync without re-reading the whole catalogue.</p>
+    <table>
+      <tr><th>Query</th><th>Default</th><th>Notes</th></tr>
+      <tr><td><code>since</code></td><td>0</td><td>the last <code>nextCursor</code> you received; <code>0</code> starts from the beginning</td></tr>
+      <tr><td><code>limit</code></td><td>50</td><td>max 200</td></tr>
+    </table>
+    <pre><code>{
+  "data": [
+    { "cursor": 1041, "type": "updated",       "sku": "OKS-APPL-001", "occurredAt": "…", "product": { … } },
+    { "cursor": 1042, "type": "stock_changed", "sku": "OKS-SWL-003",  "occurredAt": "…", "product": { … } },
+    { "cursor": 1043, "type": "deleted",        "sku": "OKS-OLD-009",  "occurredAt": "…", "product": { "sku": "OKS-OLD-009", "deleted": true } }
+  ],
+  "nextCursor": 1043,
+  "hasMore": false
+}</code></pre>
+    <p><strong>How to sync:</strong> store <code>nextCursor</code> after each call and pass it as
+    <code>since</code> next time. Keep calling while <code>hasMore</code> is <code>true</code>. Event types
+    are <code>created</code>, <code>updated</code>, <code>stock_changed</code> and <code>deleted</code>.</p>
+  </div>
+
+  <h2>Webhooks (optional)</h2>
+  <p>If you give us a webhook URL, we POST a JSON event to it whenever a product is created, updated, has a
+  stock change, or is deleted — so you do not have to poll <code>/changes</code>. Failed deliveries are
+  retried with backoff; we can also re-send any event from our side.</p>
+  <h3>Request</h3>
+  <table>
+    <tr><th>Header</th><th>Meaning</th></tr>
+    <tr><td><code>X-Webhook-Signature</code></td><td>HMAC-SHA256 of the raw body, hex (see below)</td></tr>
+    <tr><td><code>X-Webhook-Event-Id</code></td><td>the event cursor</td></tr>
+    <tr><td><code>X-Webhook-Event-Type</code></td><td><code>CREATED</code> / <code>UPDATED</code> / <code>STOCK_CHANGED</code> / <code>DELETED</code></td></tr>
+  </table>
+  <pre><code>{ "id": 1042, "type": "STOCK_CHANGED", "sku": "OKS-SWL-003",
+  "occurredAt": "2026-12-24T09:15:00.000Z",
+  "product": { "sku": "OKS-SWL-003", "name": "…", "price": 4999, "stockStatus": "out_of_stock", … } }</code></pre>
+  <h3>Verify the signature</h3>
+  <p>Compute HMAC-SHA256 over the <em>raw</em> request body using the signing secret we gave you, and
+  compare (constant-time) with the <code>X-Webhook-Signature</code> header. Reject the request if they differ.</p>
+  <pre><code>// Node.js (Express, raw body)
+const crypto = require("crypto");
+function verify(rawBody, header, secret) {
+  const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+  return header &amp;&amp; crypto.timingSafeEqual(Buffer.from(header), Buffer.from(expected));
+}</code></pre>
+  <pre><code>// PHP
+function verify(string $rawBody, string $header, string $secret): bool {
+  $expected = hash_hmac('sha256', $rawBody, $secret);
+  return hash_equals($expected, $header);
+}</code></pre>
+  <p class="muted">Respond with HTTP <code>2xx</code> once you have stored the event. Any other status (or a
+  timeout) is treated as a failure and retried.</p>
+
+  <h2>Notes</h2>
+  <ul>
+    <li>Only active, published products are returned. A discontinued or removed product appears in
+      <code>/changes</code> as a <code>deleted</code> event and then no longer in <code>/products</code>.</li>
+    <li>Your key only ever sees the Okasha Smart catalogue; no other company's data is reachable.</li>
+    <li>Be gentle: respect <code>429</code> responses and prefer <code>/changes</code> (or webhooks) over
+      re-listing the whole catalogue.</li>
+  </ul>
+  <p class="muted">Questions or a key rotation? Contact your Okasha Smart integration lead.</p>
+</div>
+</body>
+</html>

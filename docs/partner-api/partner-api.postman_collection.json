@@ -1,0 +1,70 @@
+{
+  "info": {
+    "name": "Okasha Smart — Partner Catalogue API v1",
+    "description": "Read-only catalogue access for partners. Authenticate every request with your X-API-Key header. Set the collection variables `baseUrl` (your API host, e.g. https://api.okashasmart.pk) and `apiKey` (the key issued to you).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://YOUR-API-HOST", "type": "string" },
+    { "key": "apiKey", "value": "pk_xxxxxxxxxxxx", "type": "string" }
+  ],
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      { "key": "key", "value": "X-API-Key", "type": "string" },
+      { "key": "value", "value": "{{apiKey}}", "type": "string" },
+      { "key": "in", "value": "header", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "List products",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/partner/v1/products?page=1&limit=50",
+          "host": ["{{baseUrl}}"],
+          "path": ["partner", "v1", "products"],
+          "query": [
+            { "key": "page", "value": "1" },
+            { "key": "limit", "value": "50", "description": "max 200" },
+            { "key": "updatedSince", "value": "", "description": "optional ISO-8601; only products changed at/after this time", "disabled": true }
+          ]
+        },
+        "description": "Paged list of active, published products."
+      }
+    },
+    {
+      "name": "Get product by SKU",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/partner/v1/products/:sku",
+          "host": ["{{baseUrl}}"],
+          "path": ["partner", "v1", "products", ":sku"],
+          "variable": [{ "key": "sku", "value": "OKS-APPL-001" }]
+        },
+        "description": "A single product by its SKU. 404 if it is not an active product in your catalogue."
+      }
+    },
+    {
+      "name": "Changes (delta feed)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/partner/v1/changes?since=0&limit=100",
+          "host": ["{{baseUrl}}"],
+          "path": ["partner", "v1", "changes"],
+          "query": [
+            { "key": "since", "value": "0", "description": "the last cursor you received; 0 to start from the beginning" },
+            { "key": "limit", "value": "100", "description": "max 200" }
+          ]
+        },
+        "description": "Catalogue changes since a cursor: created / updated / stock_changed / deleted. Persist `nextCursor` and pass it as `since` next time to resume without gaps or replays."
+      }
+    }
+  ]
+}
