@@ -68,9 +68,9 @@ model Item {
 }
 
 model GatePass {
-  id            String         @id @default(uuid())
+  id            String                  @id @default(uuid())
   customerId    String
-  status        Status         @default(pending)
+  status        Status                  @default(pending)
   notes         String?
   location      String
   vehicleNo     String
@@ -79,27 +79,27 @@ model GatePass {
   createdAt     DateTime?
   updatedAt     DateTime?
   isDeleted     DateTime?
-  issuedAt      DateTime?      @default(now())
+  issuedAt      DateTime?               @default(now())
   validUntil    DateTime?
   items         GatePassItem[]
   statusHistory GatePassStatusHistory[]
-  customer      Customer       @relation(fields: [customerId], references: [id])
-  createdById   String?        @db.VarChar(36)
-  updatedById   String?        @db.VarChar(36)
-  deletedById   String?        @db.VarChar(36)
+  customer      Customer                @relation(fields: [customerId], references: [id])
+  createdById   String?                 @db.VarChar(36)
+  updatedById   String?                 @db.VarChar(36)
+  deletedById   String?                 @db.VarChar(36)
 }
 
 // Append-only log of every gate-pass status transition (approve/reject/dispatch/return/cancel/close),
 // so the detail page and reports can show who moved it, when, and why. Written by the state machine.
 model GatePassStatusHistory {
-  id          String    @id @default(uuid()) @db.VarChar(36)
+  id          String   @id @default(uuid()) @db.VarChar(36)
   gatePassId  String
   fromStatus  Status?
   toStatus    Status
   reason      String?
-  changedById String?   @db.VarChar(36)
-  changedAt   DateTime  @default(now())
-  gatePass    GatePass  @relation(fields: [gatePassId], references: [id])
+  changedById String?  @db.VarChar(36)
+  changedAt   DateTime @default(now())
+  gatePass    GatePass @relation(fields: [gatePassId], references: [id])
 
   @@index([gatePassId])
   @@index([changedAt])
@@ -126,25 +126,25 @@ model User {
   updatedAt DateTime?
   isDeleted DateTime?
 
-  userGroups      UserGroup[]
-  blacklistTokens BlacklistToken[]
-  loggedInUsers   LoggedInUsers[]
-  userRoles       UserRole[]
-  employee        Employee?        @relation(fields: [employeeId], references: [id])
-  employeeId      String?          @unique
-  activityLogs    ActivityLog[]
-  salesAgents     SalesAgent[]
-  createdById     String?          @db.VarChar(36)
-  updatedById     String?          @db.VarChar(36)
-  deletedById     String?          @db.VarChar(36)
+  userGroups         UserGroup[]
+  blacklistTokens    BlacklistToken[]
+  loggedInUsers      LoggedInUsers[]
+  userRoles          UserRole[]
+  employee           Employee?        @relation(fields: [employeeId], references: [id])
+  employeeId         String?          @unique
+  activityLogs       ActivityLog[]
+  salesAgents        SalesAgent[]
+  createdById        String?          @db.VarChar(36)
+  updatedById        String?          @db.VarChar(36)
+  deletedById        String?          @db.VarChar(36)
   // Phase 3b: suspension (blocks login + revokes sessions). Null = active.
-  suspendedAt     DateTime?
-  suspendedById   String?          @db.VarChar(36)
+  suspendedAt        DateTime?
+  suspendedById      String?          @db.VarChar(36)
   // Part 3: force a password change on next login (set for auto-generated employee accounts).
-  mustChangePassword Boolean       @default(false)
+  mustChangePassword Boolean          @default(false)
   // 8d/8e: per-user preferences (theme, font size, notification sound, default landing app, date
   // format) + app-launcher order. One JSON blob the owner reads/writes.
-  preferences     Json?            @db.JsonB
+  preferences        Json?            @db.JsonB
 }
 
 model Group {
@@ -286,12 +286,12 @@ model Employee {
   notes              String?
   status             EmployeeStatus @default(ACTIVE)
   resignationDate    DateTime?
-  probationEndDate   DateTime?      // HR policy: end of probation (default joining + global months)
-  probationClearedAt DateTime?      // set when Confirmed (permanent); null while on probation
+  probationEndDate   DateTime? // HR policy: end of probation (default joining + global months)
+  probationClearedAt DateTime? // set when Confirmed (permanent); null while on probation
 
   company         Company
   image           String?
-  imageThumb      String?   // Phase 5g: small cached JPEG thumbnail (generated on upload)
+  imageThumb      String? // Phase 5g: small cached JPEG thumbnail (generated on upload)
   code            String    @unique
   createdAt       DateTime?
   updatedAt       DateTime?
@@ -306,19 +306,19 @@ model Employee {
   attendanceRequests AttendanceRequest[]
   leaveAllocation    LeaveAllocation[]
   shiftAssignments   ShiftAssignment[]
-  teamsLed           Team[]              @relation("TeamLead")
-  teamMemberships    TeamMember[]        @relation("TeamMemberEmployee")
-  taskAssignments    TaskAssignee[]      @relation("TaskAssignee")
-  dailyReports       DailyReport[]       @relation("DailyReportEmployee")
-  managedUnits       Unit[]              @relation("UnitAttendanceManager")
+  teamsLed           Team[]                @relation("TeamLead")
+  teamMemberships    TeamMember[]          @relation("TeamMemberEmployee")
+  taskAssignments    TaskAssignee[]        @relation("TaskAssignee")
+  dailyReports       DailyReport[]         @relation("DailyReportEmployee")
+  managedUnits       Unit[]                @relation("UnitAttendanceManager")
   unitEmployees      UnitEmployee[]
-  visitorsReferred   Visitor[]           @relation("VisitorReferredTo")
+  visitorsReferred   Visitor[]             @relation("VisitorReferredTo")
   salesAgents        SalesAgent[]
   probationDecisions ProbationDecision[]
   monthlyRemarks     MonthlyReportRemark[]
-  createdById        String?             @db.VarChar(36)
-  updatedById        String?             @db.VarChar(36)
-  deletedById        String?             @db.VarChar(36)
+  createdById        String?               @db.VarChar(36)
+  updatedById        String?               @db.VarChar(36)
+  deletedById        String?               @db.VarChar(36)
 }
 
 enum Company {
@@ -388,7 +388,7 @@ model LeaveRequest {
   image             String?
   location          String?
   exceedsBalance    Boolean          @default(false) // B3: beyond remaining balance — needs HR (hr.policy.manage) to approve
-  reviewNote        String?          // A1: approver's note when approving/rejecting
+  reviewNote        String? // A1: approver's note when approving/rejecting
   createdAt         DateTime?        @default(now())
   updatedAt         DateTime?        @updatedAt
   isDeleted         DateTime?
@@ -415,7 +415,7 @@ model AttendanceRequest {
   proposedDate     DateTime?
   requestedBy      String?     @db.VarChar(36)
   approvedBy       String?     @db.VarChar(36)
-  reviewNote       String?     // A1: approver's note when approving/rejecting
+  reviewNote       String? // A1: approver's note when approving/rejecting
   createdAt        DateTime?   @default(now())
   updatedAt        DateTime?   @updatedAt
   isDeleted        DateTime?
@@ -456,8 +456,8 @@ model LeaveAllocation {
   remainingDays       Int                 @default(0)
   note                String?
   source              String?             @default("MANUAL") @db.VarChar(16) // POLICY (auto from HR policy) | MANUAL
-  policyYear          Int?                // the entitlement year a POLICY allocation covers (idempotent apply)
-  manualReason        String?             // reason captured when HR adjusts a policy entitlement by hand (audited)
+  policyYear          Int? // the entitlement year a POLICY allocation covers (idempotent apply)
+  manualReason        String? // reason captured when HR adjusts a policy entitlement by hand (audited)
   allocationStartDate DateTime
   allocationEndDate   DateTime?
   createdAt           DateTime?           @default(now())
@@ -473,13 +473,13 @@ model LeaveAllocation {
 /// HR policy: leave/medical entitlement by length of service, versioned by effectiveFrom.
 model HrPolicyRule {
   id              String    @id @default(uuid()) @db.VarChar(36)
-  minYears        Int       // inclusive lower bound of completed service years
-  maxYears        Int?      // exclusive upper bound (null = no cap)
+  minYears        Int // inclusive lower bound of completed service years
+  maxYears        Int? // exclusive upper bound (null = no cap)
   annualLeaveDays Int       @default(0)
   leaveByType     Json?     @db.JsonB // optional per-type split, e.g. {"ANNUAL":32}
   medicalEligible Boolean   @default(false)
   notes           String?
-  effectiveFrom   DateTime  // policy version takes effect on/after this date
+  effectiveFrom   DateTime // policy version takes effect on/after this date
   isActive        Boolean   @default(true)
   createdAt       DateTime? @default(now())
   updatedAt       DateTime? @updatedAt
@@ -498,7 +498,7 @@ model ProbationDecision {
   employeeId      String                @db.VarChar(36)
   decision        ProbationDecisionType
   previousEndDate DateTime?
-  newEndDate      DateTime?             // for EXTEND
+  newEndDate      DateTime? // for EXTEND
   reason          String?
   decidedById     String?               @db.VarChar(36) // User who decided
   createdAt       DateTime?             @default(now())
@@ -845,20 +845,20 @@ model Holiday {
 // extension inside the same transaction as the business write. `changes` holds only the changed
 // fields as { field: { before, after } }, or { filter, count } for a bulk op. Secrets are masked.
 model AuditLog {
-  id         String   @id @default(uuid()) @db.VarChar(36)
-  module     String?  // CRM | AMS | Work | RBAC | Frontdesk | App | Auth | System
-  entity     String   // model name, e.g. "Lead"
-  entityId   String?  @db.VarChar(36)
-  action     String   // CREATE | UPDATE | DELETE | RESTORE | STATUS_CHANGE | ASSIGN | LOGIN | LOGOUT | LOGIN_FAILED | PERMISSION_CHANGE | EXPORT | IMPORT
-  changes    Json?    @db.JsonB
-  userId     String?  @db.VarChar(36)  // the ACTING user (the impersonated target during impersonation)
-  impersonatorId  String? @db.VarChar(36) // the admin acting as `userId`, when this was done via impersonation
-  impersonationId String? @db.VarChar(36) // the ImpersonationSession this action belongs to
-  ip         String?
-  userAgent  String?
-  platform   String?
-  requestId  String?  @db.VarChar(64)
-  createdAt  DateTime @default(now())
+  id              String   @id @default(uuid()) @db.VarChar(36)
+  module          String? // CRM | AMS | Work | RBAC | Frontdesk | App | Auth | System
+  entity          String // model name, e.g. "Lead"
+  entityId        String?  @db.VarChar(36)
+  action          String // CREATE | UPDATE | DELETE | RESTORE | STATUS_CHANGE | ASSIGN | LOGIN | LOGOUT | LOGIN_FAILED | PERMISSION_CHANGE | EXPORT | IMPORT
+  changes         Json?    @db.JsonB
+  userId          String?  @db.VarChar(36) // the ACTING user (the impersonated target during impersonation)
+  impersonatorId  String?  @db.VarChar(36) // the admin acting as `userId`, when this was done via impersonation
+  impersonationId String?  @db.VarChar(36) // the ImpersonationSession this action belongs to
+  ip              String?
+  userAgent       String?
+  platform        String?
+  requestId       String?  @db.VarChar(64)
+  createdAt       DateTime @default(now())
 
   @@index([entity, entityId])
   @@index([userId])
@@ -946,17 +946,17 @@ model UnitEmployee {
 }
 
 model ActivityLog {
-  id          String    @id @default(uuid()) @db.VarChar(36)
-  userId      String?   @db.VarChar(36)
-  action      String // CREATE, UPDATE, DELETE, READ, APPROVE, REJECT, LOGIN, LOGOUT, etc.
-  entityType  String // Employee, Attendance, AttendanceRequest, Unit, etc.
-  entityId    String?   @db.VarChar(36)
-  description String?
-  metadata    Json?     @db.JsonB // Additional data about the action
-  ipAddress   String?
-  userAgent   String?
-  impersonatorId String? @db.VarChar(36) // set when the row was produced under impersonation; hidden from the user's own view
-  createdAt   DateTime? @default(now())
+  id             String    @id @default(uuid()) @db.VarChar(36)
+  userId         String?   @db.VarChar(36)
+  action         String // CREATE, UPDATE, DELETE, READ, APPROVE, REJECT, LOGIN, LOGOUT, etc.
+  entityType     String // Employee, Attendance, AttendanceRequest, Unit, etc.
+  entityId       String?   @db.VarChar(36)
+  description    String?
+  metadata       Json?     @db.JsonB // Additional data about the action
+  ipAddress      String?
+  userAgent      String?
+  impersonatorId String?   @db.VarChar(36) // set when the row was produced under impersonation; hidden from the user's own view
+  createdAt      DateTime? @default(now())
 
   user User? @relation(fields: [userId], references: [id])
 
@@ -1184,32 +1184,43 @@ model Brand {
 }
 
 model Product {
-  id          String           @id @default(uuid())
-  sku         String
-  name        String
-  company     Company          @default(OKASHASMART)
-  categoryId  String
-  category    Category         @relation(fields: [categoryId], references: [id])
-  brandId     String?
-  brand       Brand?           @relation(fields: [brandId], references: [id])
-  protocol    CrmProtocol?
-  description String?
-  specs       Json?            @db.JsonB
-  status      ProductStatus    @default(ACTIVE)
-  stockItemId String? // loose link to gate-pass Item (deferred, see design §4.3)
-  variants    ProductVariant[]
-  images      ProductImage[]
-  prices      PriceList[]
-  leadLinks   LeadProduct[]
-  legacyId    String?          @unique
-  createdAt   DateTime?        @default(now())
-  updatedAt   DateTime?        @updatedAt
-  isDeleted   DateTime?
-  createdBy   String?
-  updatedBy   String?
-  createdById String?          @db.VarChar(36)
-  updatedById String?          @db.VarChar(36)
-  deletedById String?          @db.VarChar(36)
+  id                  String           @id @default(uuid())
+  sku                 String
+  name                String
+  company             Company          @default(OKASHASMART)
+  categoryId          String
+  category            Category         @relation(fields: [categoryId], references: [id])
+  brandId             String?
+  brand               Brand?           @relation(fields: [brandId], references: [id])
+  protocol            CrmProtocol?
+  description         String?
+  specs               Json?            @db.JsonB
+  status              ProductStatus    @default(ACTIVE)
+  stockItemId         String? // loose link to gate-pass Item (deferred, see design §4.3)
+  // Stock (partner catalogue): simple in/out flag + optional tracked quantity. Changing either
+  // emits a ProductChangeEvent (STOCK_CHANGED) and fans out partner webhooks.
+  trackStock          Boolean          @default(false)
+  stockStatus         StockStatus      @default(IN_STOCK)
+  stockQuantity       Int?
+  // Shopify sync (Okasha only; inert until the Shopify phase ships). Credentials live in env.
+  shopifySync         Boolean          @default(false)
+  shopifyProductId    String?
+  shopifyLastStatus   String?
+  shopifyLastError    String?
+  shopifyLastSyncedAt DateTime?
+  variants            ProductVariant[]
+  images              ProductImage[]
+  prices              PriceList[]
+  leadLinks           LeadProduct[]
+  legacyId            String?          @unique
+  createdAt           DateTime?        @default(now())
+  updatedAt           DateTime?        @updatedAt
+  isDeleted           DateTime?
+  createdBy           String?
+  updatedBy           String?
+  createdById         String?          @db.VarChar(36)
+  updatedById         String?          @db.VarChar(36)
+  deletedById         String?          @db.VarChar(36)
 
   @@unique([company, sku])
   @@index([categoryId])
@@ -1694,7 +1705,7 @@ model FaceMatchLog {
   id           String    @id @default(uuid()) @db.VarChar(36)
   outcome      String    @db.VarChar(20) // FAILED | LOW_CONFIDENCE
   employeeId   String?   @db.VarChar(36) // best-guess employee on a low-confidence match (null when no match)
-  employeeName String?   // snapshot of the guessed employee name/code for display
+  employeeName String? // snapshot of the guessed employee name/code for display
   confidence   Float? // recognition score 0..1 (null when the matcher returned no score)
   mode         String?   @db.VarChar(10) // ENTRY | EXIT scan mode at the time
   operatorId   String?   @db.VarChar(36) // user operating the scanner (from auth)
@@ -1739,4 +1750,130 @@ model FaceCapture {
   @@index([employeeId, capturedAt])
   @@index([status])
   @@index([deleteAfter])
+}
+
+// ============================================================================
+// Partner Catalogue API (Okasha Smart only; gated by CompanyConfig.partnerApiEnabled)
+// ============================================================================
+
+enum StockStatus {
+  IN_STOCK
+  OUT_OF_STOCK
+}
+
+enum PartnerStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum PartnerApiKeyStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum ProductChangeType {
+  CREATED
+  UPDATED
+  STOCK_CHANGED
+  DELETED
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+// An external partner (e.g. PTCL) allowed to read one company's catalogue over the Partner API.
+model Partner {
+  id            String            @id @default(uuid()) @db.VarChar(36)
+  company       Company // partner only ever sees this company's data
+  name          String
+  status        PartnerStatus     @default(ACTIVE)
+  allowedIps    String[] // optional IP allow-list; empty = any IP
+  webhookUrl    String? // where signed product events are POSTed
+  webhookSecret String // HMAC-SHA256 signing secret (server needs it in clear to sign); rotatable
+  apiKeys       PartnerApiKey[]
+  deliveries    WebhookDelivery[]
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  isDeleted     DateTime?
+  createdBy     String?
+  updatedBy     String?
+  createdById   String?           @db.VarChar(36)
+  updatedById   String?           @db.VarChar(36)
+  deletedById   String?           @db.VarChar(36)
+
+  @@index([company])
+  @@index([status])
+}
+
+// Inbound API key. Full key is shown ONCE on creation; only its SHA-256 hash is stored.
+model PartnerApiKey {
+  id          String              @id @default(uuid()) @db.VarChar(36)
+  partnerId   String              @db.VarChar(36)
+  partner     Partner             @relation(fields: [partnerId], references: [id])
+  label       String?
+  keyPrefix   String // short public prefix shown in the UI to identify the key
+  keyHash     String // sha256(fullKey) — the only stored form of the secret
+  lastFour    String
+  status      PartnerApiKeyStatus @default(ACTIVE)
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime            @default(now())
+  createdById String?             @db.VarChar(36)
+
+  @@index([partnerId])
+  @@index([keyPrefix])
+  @@index([status])
+}
+
+// Every partner API call, for rate limiting + audit.
+model PartnerRequestLog {
+  id         String   @id @default(uuid()) @db.VarChar(36)
+  partnerId  String?  @db.VarChar(36)
+  apiKeyId   String?  @db.VarChar(36)
+  ip         String?
+  method     String
+  path       String
+  query      String?
+  statusCode Int
+  ms         Int
+  createdAt  DateTime @default(now())
+
+  @@index([partnerId, createdAt])
+  @@index([createdAt])
+}
+
+// Append-only catalogue change feed. The autoincrement id IS the delta cursor partners resume from.
+model ProductChangeEvent {
+  id        BigInt            @id @default(autoincrement())
+  company   Company
+  productId String            @db.VarChar(36)
+  sku       String
+  type      ProductChangeType
+  createdAt DateTime          @default(now())
+
+  @@index([company, id])
+  @@index([productId])
+}
+
+// One outbound webhook attempt per (partner, event). Powers retry/backoff + delivery log + resend.
+model WebhookDelivery {
+  id             String                @id @default(uuid()) @db.VarChar(36)
+  partnerId      String                @db.VarChar(36)
+  partner        Partner               @relation(fields: [partnerId], references: [id])
+  eventId        BigInt
+  url            String
+  status         WebhookDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  responseStatus Int?
+  responseBody   String?
+  lastAttemptAt  DateTime?
+  nextAttemptAt  DateTime?
+  createdAt      DateTime              @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([partnerId, createdAt])
+  @@index([eventId])
 }
