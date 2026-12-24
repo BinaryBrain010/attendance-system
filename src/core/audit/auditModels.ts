@@ -15,10 +15,12 @@ export const FULL: string[] = [
   "Category", "Brand", "Product", "PriceList", "Bundle", "SalesAgent", "Lead", "Quotation", "SalesOrder", "SalesReturn",
   "LeadReview",
   "HrPolicyRule", "ProbationDecision", "MonthlyReportRemark",
+  "Partner",
 ];
 
 // Append-only feeds: createdById only (immutable, no update/delete stamping).
-const FEED = ["LeadActivity", "TaskComment", "DailyReportComment"];
+// PartnerApiKey has only createdById (a lastUsedAt update must NOT try to stamp updatedById).
+const FEED = ["LeadActivity", "TaskComment", "DailyReportComment", "PartnerApiKey"];
 
 export const HAS_CREATED_BY = new Set<string>([...FULL, ...FEED]);
 export const HAS_UPDATED_BY = new Set<string>([...FULL, "SystemConfig"]);
@@ -33,6 +35,11 @@ export const AUDIT_EXCLUDE = new Set<string>([
   "GatePassStatusHistory",
   // FaceMatchLog is itself an append-only diagnostic log of scan attempts — no per-row audit.
   "FaceMatchLog",
+  // Partner API plumbing: high-volume / self-logging tables. PartnerRequestLog logs every API call;
+  // ProductChangeEvent is the catalogue change feed; WebhookDelivery is the delivery log; PartnerApiKey
+  // takes a lastUsedAt write on every call. The meaningful lifecycle (partner CRUD, key create/revoke,
+  // webhook resend) is captured on the Partner row + ActivityLog, so these four are not per-row audited.
+  "PartnerRequestLog", "ProductChangeEvent", "WebhookDelivery", "PartnerApiKey",
 ]);
 
 // Write operations the extension acts on. Reads are passed straight through.

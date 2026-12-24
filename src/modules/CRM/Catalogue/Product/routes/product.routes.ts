@@ -27,6 +27,7 @@ class CrmProductRoutes {
     this.router.get("/total", this.controller.total.bind(this.controller));
     this.router.post("/create", validate(schemas.product.create), this.controller.create.bind(this.controller));
     this.router.put("/update", validate(schemas.product.update), this.controller.update.bind(this.controller));
+    this.router.put("/stock", validate(schemas.productStock), this.controller.setStock.bind(this.controller));
     this.router.post("/variant", validate(schemas.product.variant), this.controller.addVariant.bind(this.controller));
     this.router.post("/image", validate(schemas.product.image), this.controller.addImage.bind(this.controller));
     this.router.post("/delete", validate(schemas.idOnly), this.controller.remove.bind(this.controller));

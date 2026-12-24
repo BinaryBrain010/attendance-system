@@ -1,6 +1,7 @@
 import prisma from "../../../../../core/models/base.model";
 import { requireCompany } from "../../../shared/company";
 import { ForbiddenError } from "../../../../../core/errors/app.error";
+import { emitProductChange } from "../../../Partner/services/partnerEvents.service";
 
 const currentPrice = { where: { isDeleted: null, validTo: null } };
 // Detail include: full image (base64 data URL in `url`) for a single product.
@@ -85,13 +86,29 @@ class ProductService {
   total() {
     return prisma.product.count({ where: { isDeleted: null, company: this.co() } });
   }
-  create(data: any) {
-    return prisma.product.gpCreate({ ...data, company: requireCompany() });
+  async create(data: any) {
+    const created = await prisma.product.gpCreate({ ...data, company: requireCompany() });
+    const p = Array.isArray(created) ? created[0] : created;
+    if (p?.id) await emitProductChange(this.co(), p.id, p.sku, "CREATED");
+    return created;
   }
   async update(id: string, data: any) {
     await this.assertProductCompany(id);
     if (Object.prototype.hasOwnProperty.call(data, "company")) delete data.company;
-    return prisma.product.gpUpdate(id, data);
+    const updated = await prisma.product.gpUpdate(id, data);
+    await emitProductChange(this.co(), id, (updated as any)?.sku ?? "", "UPDATED");
+    return updated;
+  }
+  /** Quick in/out stock toggle + optional tracked quantity from the product screen. Emits STOCK_CHANGED. */
+  async setStock(id: string, data: { stockStatus?: string; trackStock?: boolean; stockQuantity?: number | null }) {
+    await this.assertProductCompany(id);
+    const patch: any = {};
+    if (data.stockStatus !== undefined) patch.stockStatus = data.stockStatus;
+    if (data.trackStock !== undefined) patch.trackStock = data.trackStock;
+    if (data.stockQuantity !== undefined) patch.stockQuantity = data.stockQuantity;
+    const updated = await prisma.product.gpUpdate(id, patch);
+    await emitProductChange(this.co(), id, (updated as any)?.sku ?? "", "STOCK_CHANGED");
+    return updated;
   }
   async addVariant(productId: string, v: any) {
     await this.assertProductCompany(productId);
@@ -103,7 +120,10 @@ class ProductService {
   }
   async remove(id: string) {
     await this.assertProductCompany(id);
-    return prisma.product.gpSoftDelete(id);
+    const p = await prisma.product.findUnique({ where: { id }, select: { sku: true } });
+    const res = await prisma.product.gpSoftDelete(id);
+    await emitProductChange(this.co(), id, p?.sku ?? "", "DELETED");
+    return res;
   }
   async restore(id: string) {
     return prisma.product.gpRestore(id);

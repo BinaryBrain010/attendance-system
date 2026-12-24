@@ -26,6 +26,7 @@ const MODULE: Record<string, string> = {
   PriceList: "CRM", Bundle: "CRM", BundleItem: "CRM", SalesAgent: "CRM", Lead: "CRM",
   LeadActivity: "CRM", Quotation: "CRM", QuotationItem: "CRM", SalesOrder: "CRM",
   SalesOrderItem: "CRM", SalesReturn: "CRM", ReturnItem: "CRM",
+  Partner: "CRM", PartnerApiKey: "CRM",
 };
 export function moduleFor(model: string): string | null {
   return MODULE[model] || null;

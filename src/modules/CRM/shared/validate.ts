@@ -217,6 +217,26 @@ export const schemas = {
     create: z.object({ name, description: longStr.optional(), price: money.optional(), isActive: bool.optional(), items: z.array(z.object({ productId: idStr, quantity: qty })).max(200).optional() }),
     update: z.object({ id: idStr, name: name.optional(), description: longStr.optional(), price: money.optional(), isActive: bool.optional() }),
   },
+  // Quick in/out stock toggle on the product screen. stockQuantity nullable (clears a tracked count).
+  productStock: z.object({
+    id: idStr,
+    stockStatus: z.enum(["IN_STOCK", "OUT_OF_STOCK"]).optional(),
+    trackStock: bool.optional(),
+    stockQuantity: z.coerce.number().int().min(0).max(100_000_000).nullable().optional(),
+  }),
+  partner: {
+    create: z.object({
+      name, webhookUrl: z.string().trim().url().max(2000).optional(),
+      allowedIps: z.array(z.string().trim().max(64)).max(50).optional(),
+    }),
+    update: z.object({
+      id: idStr, name: name.optional(), status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
+      webhookUrl: z.string().trim().url().max(2000).nullable().optional(),
+      allowedIps: z.array(z.string().trim().max(64)).max(50).optional(),
+    }),
+    createKey: z.object({ partnerId: idStr, label: shortStr(120).optional() }),
+    byPartner: z.object({ partnerId: idStr, page: z.coerce.number().int().min(1).optional(), pageSize: z.coerce.number().int().min(1).transform((v) => Math.min(v, 200)).optional() }),
+  },
 };
 
 /** Express middleware: validate req.body against `schema`; 400 on failure, else replace body with the parsed value. */

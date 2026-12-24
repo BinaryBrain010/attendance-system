@@ -22,6 +22,10 @@ export const EXPLICIT_ONLY_FEATURES: ReadonlySet<string> = new Set<string>([
   // must NOT be implied by a broad user.* / user.password.* wildcard — only roles explicitly granted
   // it (Admin) can reset many users' passwords and revoke their sessions at once.
   "user.password.bulkReset.*",
+  // Partner Catalogue API management (Access Control / CRM Setup > Partners): issuing API keys,
+  // webhook secrets and exposing the catalogue to external partners is a deliberate, Admin-only
+  // capability that a broad crm.* wildcard must NOT imply.
+  "crm.partner.manage.*",
 ]);
 
 /** True when `feature` must be granted exactly (no ancestor-wildcard implication). */

@@ -86,6 +86,9 @@ import WorkReportRoutes from "../../modules/Work/Report/routes/workReport.routes
 import AuditLogRoutes from "../../modules/Audit/routes/auditLog.routes";
 import FaceCaptureRoutes from "../../modules/AMS/FaceCapture/routes/faceCapture.routes";
 import FaceCapturePublicRoutes from "../../modules/AMS/FaceCapture/routes/faceCapturePublic.routes";
+import CrmPartnerRoutes from "../../modules/CRM/Partner/routes/partner.routes";
+import PartnerRoutes from "../../modules/CRM/Partner/routes/partnerApi.routes";
+import WebhookRetrySchedulerHelper from "../../modules/CRM/Partner/helper/webhookRetry.helper";
 import FaceCaptureSchedulerHelper from "../../modules/AMS/FaceCapture/helper/faceCaptureSchedule.helper";
 import StorageRoutes from "../../modules/Admin/Storage/routes/storage.routes";
 import WorkSchedulerHelper from "../../modules/Work/helper/workSchedule.helper";
@@ -113,6 +116,7 @@ class App {
     WorkSchedulerHelper;
     ProbationSchedulerHelper;
     FaceCaptureSchedulerHelper;
+    WebhookRetrySchedulerHelper;
     ensureSystemUser();
     auditBootCheck();
   }
@@ -150,7 +154,7 @@ class App {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-Company-Id']
+      allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-Company-Id', 'X-API-Key']
     }));
     
     this.app.use(cookieParser());
@@ -289,6 +293,7 @@ class App {
       SalesReturnRoutes,
       CrmReportRoutes,
       CrmCompanyRoutes,
+      CrmPartnerRoutes,
       TeamRoutes,
       TaskRoutes,
       DailyReportRoutes,
@@ -303,7 +308,7 @@ class App {
       InsightsRoutes
     ];
     
-    const openRoutes: any[] = [AuthRoutes, WebhookRoutes, FaceCapturePublicRoutes];
+    const openRoutes: any[] = [AuthRoutes, WebhookRoutes, FaceCapturePublicRoutes, PartnerRoutes];
     
     // Health check endpoint with timezone info
     this.app.get("/", (req: Request, res: Response) => {

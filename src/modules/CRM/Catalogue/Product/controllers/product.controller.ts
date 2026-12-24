@@ -100,6 +100,13 @@ class ProductController extends BaseController<ProductService> {
       logActivity: { action: "RESTORE", entityType: "Product", entityId: id, description: "Product restored" }, req,
     });
   }
+  async setStock(req: Request, res: Response) {
+    const { id, ...rest } = req.body;
+    await this.handleRequest(() => this.service.setStock(id, rest), res, {
+      successMessage: "Stock updated successfully!",
+      logActivity: { action: "UPDATE", entityType: "Product", entityId: id, description: "Stock updated" }, req,
+    });
+  }
   async search(req: Request, res: Response) {
     const { searchTerm, search, page, pageSize } = req.body;
     await this.readGated(req, res, () => this.service.search(searchTerm ?? search ?? "", page, pageSize), "Products retrieved successfully!");

@@ -27,7 +27,7 @@ export const COMPANY_FEATURE_SLUG: Record<string, string> = {
 const CRM_PREFIXES = new Set<string>([
   "/lead", "/leadactivity", "/leadreview", "/quotation", "/salesorder", "/salesreturn",
   "/salesagent", "/crmreport", "/crmcategory", "/crmbrand", "/crmproduct", "/crmpricelist",
-  "/crmbundle", "/crmcompany",
+  "/crmbundle", "/crmcompany", "/crmpartner",
 ]);
 
 export function isCrmPath(baseUrl: string | undefined): boolean {
