@@ -32,15 +32,14 @@
   sync. It is read-only: you cannot change any data. Every request is authenticated with an API key and
   is rate limited and logged.</p>
 
-  <div class="note"><strong>Base URL.</strong> Your integration contact will give you the production base
-  URL (shown below as <code>{BASE}</code>, e.g. <code>https://api.okashasmart.pk</code>). All paths in this
-  document are relative to it.</div>
+  <div class="note"><strong>Base URL.</strong> <code>https://solarmax.com.pk/gatepass/partner/v1</code>.
+  All endpoint paths in this document are relative to it.</div>
 
   <h2>Authentication</h2>
   <p>Send your key in the <code>X-API-Key</code> header on every request. Keep it secret; treat it like a
   password. If a key is compromised, tell us and we will revoke and reissue it.</p>
   <pre><code>curl -H "X-API-Key: pk_your_key_here" \
-     "{BASE}/partner/v1/products?page=1&amp;limit=50"</code></pre>
+     "https://solarmax.com.pk/gatepass/partner/v1/products?page=1&amp;limit=50"</code></pre>
   <table>
     <tr><th>Situation</th><th>Response</th></tr>
     <tr><td>Missing <code>X-API-Key</code></td><td><code>401</code> Missing X-API-Key header.</td></tr>
@@ -53,7 +52,7 @@
   <h2>Endpoints</h2>
 
   <div class="endpoint">
-    <p><span class="method">GET</span><code>{BASE}/partner/v1/products</code></p>
+    <p><span class="method">GET</span><code>https://solarmax.com.pk/gatepass/partner/v1/products</code></p>
     <p>Paged list of active, published products.</p>
     <table>
       <tr><th>Query</th><th>Default</th><th>Notes</th></tr>
@@ -85,13 +84,13 @@
   </div>
 
   <div class="endpoint">
-    <p><span class="method">GET</span><code>{BASE}/partner/v1/products/:sku</code></p>
+    <p><span class="method">GET</span><code>https://solarmax.com.pk/gatepass/partner/v1/products/:sku</code></p>
     <p>A single product by SKU. Returns <code>404</code> if it is not an active product in your catalogue.</p>
     <pre><code>{ "data": { "sku": "OKS-APPL-001", "name": "Air Purifier X600", "price": 24999, "stockStatus": "in_stock", "images": [ … ], … } }</code></pre>
   </div>
 
   <div class="endpoint">
-    <p><span class="method">GET</span><code>{BASE}/partner/v1/changes</code></p>
+    <p><span class="method">GET</span><code>https://solarmax.com.pk/gatepass/partner/v1/changes</code></p>
     <p>A delta feed so you can sync without re-reading the whole catalogue.</p>
     <table>
       <tr><th>Query</th><th>Default</th><th>Notes</th></tr>

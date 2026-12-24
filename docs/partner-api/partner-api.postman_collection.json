@@ -1,11 +1,11 @@
 {
   "info": {
     "name": "Okasha Smart — Partner Catalogue API v1",
-    "description": "Read-only catalogue access for partners. Authenticate every request with your X-API-Key header. Set the collection variables `baseUrl` (your API host, e.g. https://api.okashasmart.pk) and `apiKey` (the key issued to you).",
+    "description": "Read-only catalogue access for partners. Authenticate every request with your X-API-Key header. The `baseUrl` variable is preset to the production base; set `apiKey` to the key issued to you.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "https://YOUR-API-HOST", "type": "string" },
+    { "key": "baseUrl", "value": "https://solarmax.com.pk/gatepass/partner/v1", "type": "string" },
     { "key": "apiKey", "value": "pk_xxxxxxxxxxxx", "type": "string" }
   ],
   "auth": {
@@ -23,9 +23,9 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/partner/v1/products?page=1&limit=50",
+          "raw": "{{baseUrl}}/products?page=1&limit=50",
           "host": ["{{baseUrl}}"],
-          "path": ["partner", "v1", "products"],
+          "path": ["products"],
           "query": [
             { "key": "page", "value": "1" },
             { "key": "limit", "value": "50", "description": "max 200" },
@@ -41,9 +41,9 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/partner/v1/products/:sku",
+          "raw": "{{baseUrl}}/products/:sku",
           "host": ["{{baseUrl}}"],
-          "path": ["partner", "v1", "products", ":sku"],
+          "path": ["products", ":sku"],
           "variable": [{ "key": "sku", "value": "OKS-APPL-001" }]
         },
         "description": "A single product by its SKU. 404 if it is not an active product in your catalogue."
@@ -55,9 +55,9 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/partner/v1/changes?since=0&limit=100",
+          "raw": "{{baseUrl}}/changes?since=0&limit=100",
           "host": ["{{baseUrl}}"],
-          "path": ["partner", "v1", "changes"],
+          "path": ["changes"],
           "query": [
             { "key": "since", "value": "0", "description": "the last cursor you received; 0 to start from the beginning" },
             { "key": "limit", "value": "100", "description": "max 200" }
