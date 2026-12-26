@@ -85,6 +85,7 @@ import NotificationRoutes from "../../modules/Work/Notification/routes/notificat
 import WorkReportRoutes from "../../modules/Work/Report/routes/workReport.routes";
 import AuditLogRoutes from "../../modules/Audit/routes/auditLog.routes";
 import FaceCaptureRoutes from "../../modules/AMS/FaceCapture/routes/faceCapture.routes";
+import FaceToolsRoutes from "../../modules/AMS/FaceCapture/routes/faceTools.routes";
 import FaceCapturePublicRoutes from "../../modules/AMS/FaceCapture/routes/faceCapturePublic.routes";
 import CrmPartnerRoutes from "../../modules/CRM/Partner/routes/partner.routes";
 import PartnerRoutes from "../../modules/CRM/Partner/routes/partnerApi.routes";
@@ -270,6 +271,7 @@ class App {
       HrPolicyRoutes,
       AmsReportRoutes,
       FaceCaptureRoutes,
+      FaceToolsRoutes,
 
       //ActivityLog
       ActivityLogRoutes,

@@ -36,6 +36,7 @@ const mockServer = http.createServer((req, res) => {
 });
 
 import * as fs from "fs";
+import crypto from "crypto";
 import prisma from "../src/core/models/base.model";
 import { runWithContext } from "../src/core/context/requestContext";
 import { GOD_ID } from "../src/modules/CRM/shared/access";
@@ -69,6 +70,19 @@ function sampleSet() {
     frames.push({ name, bucket: b, yaw: b === "left" ? -20 : b === "right" ? 20 : 0, pitch: b === "up" ? 15 : b === "down" ? -15 : 0 });
   }
   return { files, meta: JSON.stringify({ device: "QA phone", frames }) };
+}
+
+// NEW capture flow: utility step naming (step_N_image_M.jpg) + pose meta (smile replaces close).
+function sampleSetNew() {
+  const steps: [number, string, number][] = [[1, "front", 4], [2, "left", 2], [3, "right", 2], [4, "up", 1], [5, "down", 1], [6, "smile", 2], [7, "glasses", 1], [8, "light", 1]];
+  const files: any[] = []; const frames: any[] = [];
+  for (const [step, pose, n] of steps) for (let i = 1; i <= n; i++) {
+    const name = `step_${step}_image_${i}.jpg`;
+    const buffer = sampleJpeg();
+    files.push({ originalname: name, buffer, size: buffer.length });
+    frames.push({ name, step, pose, yaw: pose === "left" ? -20 : pose === "right" ? 20 : 0, pitch: pose === "up" ? 15 : pose === "down" ? -15 : 0 });
+  }
+  return { files, meta: JSON.stringify({ device: "QA phone new", frames }) };
 }
 
 async function main() {
@@ -163,6 +177,45 @@ async function main() {
       // ---- card status ----
       const cardAfter = await svc.status(mgr.id, emp.id);
       check("status(): VERIFIED, photos no longer available after auto-delete", cardAfter.status === "VERIFIED" && cardAfter.capture?.photosAvailable === false);
+
+      // ---- NEW capture flow: step_N_image_M.jpg naming + "smile" pose ----
+      const l6 = await svc.createLink(mgr.id, { employeeId: emp.id, hours: 24 });
+      const setN = sampleSetNew();
+      const upN = await svc.publicUpload(l6.token, setN.files, setN.meta, "QA-UA-new");
+      const capN: any = await prisma.faceCapture.findUnique({ where: { id: upN.captureId }, select: { files: true } });
+      const filesN: any[] = Array.isArray(capN?.files) ? capN.files : [];
+      check("new capture stores step_N_image_M.jpg names + a smile pose", filesN.length > 0 && filesN.every((f) => /^step_\d+_image_\d+\.jpg$/.test(f.name)) && filesN.some((f) => f.pose === "smile"));
+      mock.mode = "pass";
+      const regN = await svc.register(mgr.id, { employeeId: emp.id });
+      check("new (smile) capture registers (status REGISTERED)", regN.passed && regN.status === "REGISTERED", regN.reason || "");
+      const zN = await svc.zip(mgr.id, upN.captureId);
+      check("new capture ZIP has step_1_image_1.jpg + details.json", zN.data.includes(Buffer.from("step_1_image_1.jpg")) && zN.data.includes(Buffer.from("details.json")));
+
+      // ---- LEGACY pre-existing capture (bucket_NN.jpg, no pose/step) still registers, exports, auto-deletes ----
+      const emp2 = await prisma.employee.create({ data: { name: "QAFace", surname: "Legacy", address: "QA", dob: new Date("1990-01-01"), joiningDate: new Date("2020-01-01"), bloodGroup: "O+", contactNo: "0300", designation: "QA", department: "QA", martialStatus: "Single", company: "SOLARMAX", code: `${TAG}_E2`, status: "ACTIVE" } as any });
+      ids.emps.push(emp2.id);
+      mock.expectId = emp2.id;
+      const capId2 = crypto.randomUUID();
+      const dir2 = captureDir(emp2.id, capId2);
+      fs.mkdirSync(path.join(dir2, "thumbs"), { recursive: true });
+      const legacyFiles: any[] = [];
+      const lplan: [string, number][] = [["front", 4], ["left", 1], ["right", 1], ["close", 2], ["up", 1], ["down", 1], ["glasses", 1], ["light", 1]];
+      for (const [bucket, n] of lplan) for (let i = 1; i <= n; i++) {
+        const name = `${bucket}_${String(i).padStart(2, "0")}.jpg`;
+        const buf = sampleJpeg();
+        fs.writeFileSync(path.join(dir2, name), buf);
+        fs.writeFileSync(path.join(dir2, "thumbs", name), buf);
+        legacyFiles.push({ name, bucket, bytes: buf.length, width: 320, height: 320, sharpness: 600, brightness: 130, yaw: bucket === "left" ? -20 : bucket === "right" ? 20 : null, pitch: null });
+      }
+      await prisma.faceCapture.create({ data: { id: capId2, employeeId: emp2.id, imageCount: legacyFiles.length, bytes: legacyFiles.reduce((a, b) => a + b.bytes, 0), status: "CAPTURED", capturedAt: new Date(), files: legacyFiles as any } as any });
+      mock.mode = "pass";
+      const regL = await svc.register(mgr.id, { employeeId: emp2.id });
+      check("LEGACY bucket_NN capture still REGISTERS", regL.passed && regL.status === "REGISTERED", regL.reason || "");
+      const zL = await svc.zip(mgr.id, capId2);
+      check("LEGACY capture still EXPORTS (zip has front_01.jpg + details.json)", zL.data.includes(Buffer.from("front_01.jpg")) && zL.data.includes(Buffer.from("details.json")));
+      await prisma.faceCapture.update({ where: { id: capId2 }, data: { deleteAfter: new Date(Date.now() - 1000) } });
+      const delL = await svc.autoDelete(new Date());
+      check("LEGACY capture still AUTO-DELETES (photos gone, record kept)", delL >= 1 && !fs.existsSync(dir2) && !!(await prisma.faceCapture.findUnique({ where: { id: capId2 }, select: { deletedAt: true } }))!.deletedAt);
     });
 
     // ---- HTTP: RBAC under enforce + auth on downloads (needs the server on :3002, RBAC_ENFORCE=on) ----

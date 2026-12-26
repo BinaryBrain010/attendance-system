@@ -1137,6 +1137,31 @@
     "feature": "-",
     "kind": "public"
   },
+  "GET /faceTools/employees": {
+    "access": "feature",
+    "feature": "face.tools.*",
+    "kind": "read"
+  },
+  "DELETE /faceTools/employees/:id": {
+    "access": "feature",
+    "feature": "face.tools.*",
+    "kind": "delete"
+  },
+  "POST /faceTools/enroll": {
+    "access": "feature",
+    "feature": "face.tools.*",
+    "kind": "update"
+  },
+  "GET /faceTools/health": {
+    "access": "feature",
+    "feature": "face.tools.*",
+    "kind": "read"
+  },
+  "POST /faceTools/recognize": {
+    "access": "feature",
+    "feature": "face.tools.*",
+    "kind": "read"
+  },
   "POST /featurePermission/allowedFeatures": {
     "access": "dynamic",
     "feature": "(dynamic) {parentType}.read.*",
