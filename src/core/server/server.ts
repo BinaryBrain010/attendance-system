@@ -141,23 +141,38 @@ class App {
     // Trust the first proxy hop so req.ip and the audit context capture the client IP, not the
     // proxy's. Adjust the hop count if there is more than one proxy in front (Run 12 item 4).
     this.app.set("trust proxy", 1);
-    this.app.use(cors({
-      origin: (origin, callback) => {
-        // Allow requests with no origin (like mobile apps or curl requests)
-        if (!origin) return callback(null, true);
-        
-        if (environment.allowedOrigins.indexOf(origin) !== -1) {
-          callback(null, true);
-        } else {
-          logger.warn(`CORS blocked origin: ${origin}`);
+
+    // Vercel preview deployments of the admin app get a per-deploy hostname of the form
+    // power-highway-portal-<hash>-binarybrain010s-projects.vercel.app. The public face-capture page,
+    // when served from such a preview during phone testing, calls /faceCapturePublic/* cross-origin.
+    // Those preview origins are allowed ONLY for the public face-capture routes — never app-wide, so
+    // no authenticated/credentialed route is ever reachable from an arbitrary preview URL.
+    const PREVIEW_ORIGIN_RE = /^https:\/\/power-highway-portal-[a-z0-9-]+-binarybrain010s-projects\.vercel\.app$/;
+    const isFacePublicPath = (p: string) => p === '/faceCapturePublic' || p.startsWith('/faceCapturePublic/');
+
+    this.app.use(cors((req: Request, done: (err: Error | null, options?: cors.CorsOptions) => void) => {
+      const facePublic = isFacePublicPath((req as any).path || '');
+      done(null, {
+        origin: (origin, callback) => {
+          // Allow requests with no origin (like mobile apps or curl requests)
+          if (!origin) return callback(null, true);
+
+          if (environment.allowedOrigins.indexOf(origin) !== -1) {
+            return callback(null, true);
+          }
+          // Preview-origin exception, scoped to the public face-capture routes only.
+          if (facePublic && PREVIEW_ORIGIN_RE.test(origin)) {
+            return callback(null, true);
+          }
+          logger.warn(`CORS blocked origin: ${origin}${facePublic ? ' (faceCapturePublic)' : ''}`);
           callback(new Error('Not allowed by CORS'));
-        }
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-Company-Id', 'X-API-Key']
+        },
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-Company-Id', 'X-API-Key']
+      });
     }));
-    
+
     this.app.use(cookieParser());
   }
 
