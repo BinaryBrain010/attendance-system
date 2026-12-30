@@ -22,7 +22,7 @@ import * as faceApi from "../helper/faceApi.client";
 export const EMPLOYEE_ACTIVE = ["ACTIVE", "REJOINED", "PROBATION"];
 export const STATUSES = ["NOT_STARTED", "LINK_SENT", "CAPTURED", "REGISTERED", "VERIFIED", "NEEDS_REDO"] as const;
 const DELETE_AFTER_DAYS = 7;
-const GALLERY_THRESHOLD = Number(process.env.FACE_MATCH_THRESHOLD || 0.9);
+const GALLERY_THRESHOLD = Number(process.env.FACE_MATCH_THRESHOLD || 0.8);
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 type LinkState = "active" | "expired" | "used" | "revoked";

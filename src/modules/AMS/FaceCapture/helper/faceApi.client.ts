@@ -111,6 +111,8 @@ async function request(method: string, pathname: string, auth: boolean, body?: F
       signal: ctrl.signal,
     });
     const data: any = await res.json().catch(() => ({}));
+    // A key problem is ours, not the signed-in user's: do not pass a 401 on to the browser.
+    if (res.status === 401) throw new AppError(502, "The face service refused our key. Check FACE_API_KEY on both servers.");
     return { status: res.status, data };
   } catch (e: any) {
     const why = e?.name === "AbortError" ? "timed out" : "could not be reached";
@@ -122,8 +124,8 @@ async function request(method: string, pathname: string, auth: boolean, body?: F
 
 /** GET /health — service status (public read). */
 export function health() { return request("GET", "/health", false); }
-/** GET /employees — enrolled gallery (public read). */
-export function listEmployees() { return request("GET", "/employees", false); }
+/** GET /employees — enrolled gallery (needs the API key). */
+export function listEmployees() { return request("GET", "/employees", true); }
 /** DELETE /employees/:id — remove from gallery (needs the API key). */
 export function deleteEmployee(id: string) { return request("DELETE", `/employees/${encodeURIComponent(id)}`, true); }
 

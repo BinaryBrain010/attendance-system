@@ -26,7 +26,7 @@ class FaceToolsController {
   }
 
   async deleteEmployee(req: Request, res: Response) {
-    const id = String(req.params.id || "");
+    const id = String(req.body?.id || "");
     if (!id) { res.status(400).json({ message: "Employee id is required." }); return; }
     const r = await faceApi.deleteEmployee(id);
     if (r.status >= 200 && r.status < 300) {
