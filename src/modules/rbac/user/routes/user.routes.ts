@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import UserController from '../controller/user.controller';
+import { passwordCheckLimiter } from '../helper/passwordCheck';
 
 class UserRoutes {
   private router: Router;
@@ -249,7 +250,7 @@ class UserRoutes {
      *       401:
      *         $ref: '#/components/responses/401'
      */
-    this.router.post('/checkPassword', this.controller.checkPreviousPassword.bind(this.controller));
+    this.router.post('/checkPassword', passwordCheckLimiter, this.controller.checkPreviousPassword.bind(this.controller));
     
     /**
      * @swagger
@@ -284,7 +285,7 @@ class UserRoutes {
      *       401:
      *         $ref: '#/components/responses/401'
      */
-    this.router.post('/changePassword', this.controller.changePassword.bind(this.controller));
+    this.router.post('/changePassword', passwordCheckLimiter, this.controller.changePassword.bind(this.controller));
     
     /**
      * @swagger

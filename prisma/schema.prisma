@@ -472,7 +472,7 @@ model LeaveAllocation {
 
 /// HR policy: leave/medical entitlement by length of service, versioned by effectiveFrom.
 model HrPolicyRule {
-  id              String    @id @default(uuid()) @db.VarChar(36)
+  id              String    @id @default(uuid())
   minYears        Int // inclusive lower bound of completed service years
   maxYears        Int? // exclusive upper bound (null = no cap)
   annualLeaveDays Int       @default(0)
@@ -493,7 +493,7 @@ model HrPolicyRule {
 
 /// HR policy: an auditable probation decision (confirm / extend / terminate) on an employee.
 model ProbationDecision {
-  id              String                @id @default(uuid()) @db.VarChar(36)
+  id              String                @id @default(uuid())
   employee        Employee              @relation(fields: [employeeId], references: [id])
   employeeId      String                @db.VarChar(36)
   decision        ProbationDecisionType
@@ -512,7 +512,7 @@ model ProbationDecision {
 
 /// A free-text HR remark on an employee for a given report month (one per employee/month).
 model MonthlyReportRemark {
-  id          String    @id @default(uuid()) @db.VarChar(36)
+  id          String    @id @default(uuid())
   employee    Employee  @relation(fields: [employeeId], references: [id])
   employeeId  String    @db.VarChar(36)
   year        Int

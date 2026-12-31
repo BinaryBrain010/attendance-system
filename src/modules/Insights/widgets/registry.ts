@@ -8,7 +8,7 @@
 import { Entity, EntityScope } from "../shared/scope";
 import { ModuleKey, holdsRead, GOD_ID } from "../shared/gating";
 import {
-  Filters, Window, parseWindow, previousWindow, baseWhere, dateWhere,
+  Filters, Window, parseWindow, previousWindow, calendarWindow, baseWhere, dateWhere,
   groupCount, groupSum, bucketSeries, prisma, GROUP_CAP,
 } from "../shared/query";
 
@@ -424,7 +424,7 @@ export const WIDGETS: WidgetDef[] = [
     title: "Daily reports today", description: "Daily reports submitted today", drill: "/work/daily-reports",
     compute: async (c) => {
       const s = await c.scopeOf("dailyReport");
-      return kpi(await scopedCount("dailyReport", s, "date", parseWindow({ preset: "today" })));
+      return kpi(await scopedCount("dailyReport", s, "date", calendarWindow(parseWindow({ preset: "today" }))));
     },
   },
   {
@@ -432,7 +432,7 @@ export const WIDGETS: WidgetDef[] = [
     title: "Hours logged", description: "Hours from daily reports per day", drill: "/work/daily-reports",
     compute: async (c) => {
       const s = await c.scopeOf("dailyReport");
-      const rows: any[] = await prisma.dailyReport.findMany({ where: baseWhere(s.where, "date", c.window), select: { date: true, hours: true }, take: 20000 });
+      const rows: any[] = await prisma.dailyReport.findMany({ where: baseWhere(s.where, "date", calendarWindow(c.window)), select: { date: true, hours: true }, take: 20000 });
       const by = new Map<string, number>();
       for (const r of rows) { if (!r.date) continue; const k = new Date(r.date).toISOString().slice(0, 10); by.set(k, (by.get(k) || 0) + (r.hours || 0)); }
       const labels = [...by.keys()].sort();

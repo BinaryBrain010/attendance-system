@@ -1,3 +1,4 @@
+import { rememberPasswordCheck, takePasswordCheck } from "../helper/passwordCheck";
 import { Request, Response } from "express";
 import { z } from "zod";
 import BaseController from "../../../../core/controllers/base.controller";
@@ -169,18 +170,31 @@ class UserController extends BaseController<UserService> {
   async checkPreviousPassword(req: Request, res: Response) {
     let { password } = req.body;
     const userId = AuthHelper.getUserIdFromHeader(req);
-    let operation = () => this.service.checkPreviousPassword(userId, password);
+    let operation = async () => {
+      const matches = await this.service.checkPreviousPassword(userId, String(password ?? ""));
+      if (matches) rememberPasswordCheck(req);
+      else res.locals.wrongPassword = true; // counted by passwordCheckLimiter
+      return matches;
+    };
     let successMessage = "checked successfully!";
     let errorMessage = "Error checking users:";
     await this.handleRequest(operation, res, { successMessage });
   }
 
   async changePassword(req: Request, res: Response) {
-    let { password } = req.body;
+    let { password, currentPassword } = req.body;
     if (!password || String(password).length < 8) {
       return res.status(400).json({ success: false, message: "Password must be at least 8 characters.", statusCode: 400 });
     }
     const userId = AuthHelper.getUserIdFromHeader(req);
+    // The current password must be proven: sent here, or (older clients, which send only the new one)
+    // checked with /user/checkPassword in the same session a few minutes ago.
+    const sent = currentPassword !== undefined && currentPassword !== null;
+    const proven = sent ? await this.service.checkPreviousPassword(userId, String(currentPassword)) : takePasswordCheck(req);
+    if (!proven) {
+      if (sent) res.locals.wrongPassword = true;
+      return res.status(400).json({ success: false, message: sent ? "Your current password is not correct." : "Enter your current password first.", statusCode: 400 });
+    }
     let operation = () => this.service.changePassword(userId, password);
     let successMessage = "password chnaged successfully!";
     await this.handleRequest(operation, res, { 

@@ -6,6 +6,7 @@
 import schedule from "node-schedule";
 import prisma from "../../../core/models/base.model";
 import { notify, userIdsForEmployees, expectedReporters } from "../shared/workHelpers";
+import { pakistanCalendarDay } from "../../../core/utils/pakistanDay";
 import { runAsSystem } from "../../../core/context/requestContext";
 
 const REPORT_REMINDER_HOUR = 18; // configurable: when to remind employees who have not submitted
@@ -34,8 +35,7 @@ class WorkSchedulerHelper {
   }
 
   private async reportMissing() {
-    const today = new Date();
-    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const date = pakistanCalendarDay();
     // Only REQUIRED team members are expected. A weekly off / holiday makes it non-working (skip);
     // members on approved leave or who already submitted are not reminded.
     const exp = await expectedReporters({ mode: "ALL", ledTeamIds: [], employeeId: null }, date);

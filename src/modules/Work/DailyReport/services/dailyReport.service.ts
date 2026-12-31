@@ -1,6 +1,7 @@
 import prisma from "../../../../core/models/base.model";
 import { resolveWorkScope } from "../../shared/workScope";
 import { notify, userIdsForEmployees, expectedReporters } from "../../shared/workHelpers";
+import { pakistanCalendarDay } from "../../../../core/utils/pakistanDay";
 import { AppError, NotFoundError, ForbiddenError } from "../../../../core/errors/app.error";
 
 const LATE_HOUR = 18; // a report submitted after 18:00 local on its day is flagged late
@@ -10,14 +11,9 @@ const include = {
   comments: { where: { isDeleted: null }, orderBy: { createdAt: "asc" as const } },
 };
 
-/** Midnight (local) of a date-or-today. */
-function dayOf(dateStr?: string): Date {
-  const d = dateStr ? new Date(dateStr) : new Date();
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-}
-function sameDay(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
+/** The calendar day (Pakistan) of a date-or-today, as stored in DailyReport.date. */
+const dayOf = (dateStr?: string): Date => pakistanCalendarDay(dateStr || undefined);
+const isToday = (d: Date): boolean => pakistanCalendarDay(d).getTime() === pakistanCalendarDay().getTime();
 
 class DailyReportService {
   /** Employee id for a user (reports are authored by the logged-in employee). */
@@ -31,7 +27,7 @@ class DailyReportService {
   async submit(userId: string, data: any) {
     const employeeId = await this.myEmployee(userId);
     const date = dayOf(data.date);
-    if (!sameDay(date, new Date())) throw new ForbiddenError("daily reports can only be submitted or edited on the same day");
+    if (!isToday(date)) throw new ForbiddenError("daily reports can only be submitted or edited on the same day");
     const late = new Date().getHours() >= LATE_HOUR;
     const payload = {
       whatIDid: data.whatIDid ?? null, taskIds: data.taskIds ?? [], hours: data.hours != null ? Number(data.hours) : null,
@@ -40,7 +36,7 @@ class DailyReportService {
     const existing = await prisma.dailyReport.findUnique({ where: { employeeId_date: { employeeId, date } } });
     if (existing && existing.isDeleted) throw new NotFoundError("report not found");
     if (existing) {
-      if (!sameDay(new Date(existing.date), new Date())) throw new ForbiddenError("this report is from another day and can no longer be edited");
+      if (!isToday(new Date(existing.date))) throw new ForbiddenError("this report is from another day and can no longer be edited");
       return prisma.dailyReport.update({ where: { id: existing.id }, data: payload, include });
     }
     return prisma.dailyReport.create({ data: { employeeId, date, late, ...payload }, include });
