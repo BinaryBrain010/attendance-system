@@ -10,7 +10,7 @@ abstract class BaseController<T> {
     operation: () => Promise<T>,
     res: Response,
     options?: {
-      successMessage?: string;
+      successMessage?: string | ((result: T) => string);
       statusCode?: number;
       logActivity?: {
         action: string | ((result: T) => string);
@@ -24,8 +24,9 @@ abstract class BaseController<T> {
   ) {
     try {
       const result = await operation();
-      if (options?.successMessage) {
-        logger.info(options.successMessage);
+      const successMessage = typeof options?.successMessage === 'function' ? options.successMessage(result) : options?.successMessage;
+      if (successMessage) {
+        logger.info(successMessage);
       }
       
       // Log activity if requested
@@ -33,7 +34,7 @@ abstract class BaseController<T> {
         this.logActivityAsync(options.req, options.logActivity, result);
       }
       
-      return ApiResponse.success(res, result, options?.successMessage, options?.statusCode || 200);
+      return ApiResponse.success(res, result, successMessage, options?.statusCode || 200);
     } catch (error) {
       this.handleError(error, res, options?.req);
     }

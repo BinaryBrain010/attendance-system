@@ -383,17 +383,24 @@ const attendanceModel = prisma.$extends({
           });
         
           if (existingAttendance) {
+            const near = (stored: Date | null, time: Date) => !!stored && Math.abs(new Date(stored).getTime() - time.getTime()) <= SAME_SCAN_MS;
+            const sentCheckInAgain = !!normalizedCheckIn && near(existingAttendance.checkIn, anchorTimeToPktDay(normalizedDate, normalizedCheckIn, systemTimezone));
+            // "Check out" in the phone apps sends the stored check-in back and no checkOut field at all
+            // (a web scan always has one, empty). It means: check out now.
+            const appCheckOut = !!createdByUserId && attendanceFields.checkOut === undefined && scanMode == null && sentCheckInAgain &&
+              (isPresent || attendanceFields.status === 'LATE') && !!existingAttendance.checkIn && !existingAttendance.checkOut;
+
             // The same scan again (the web sends a save once more when no answer came, or two devices
             // caught the same person): keep the row as it is. Otherwise the second one is a check-out.
-            const near = (stored: Date | null, time: Date) => !!stored && Math.abs(new Date(stored).getTime() - time.getTime()) <= SAME_SCAN_MS;
-            if (isPresent && attendanceFields.checkOut == null && normalizedCheckIn && (
-              (scanMode !== 'EXIT' && near(existingAttendance.checkIn, anchorTimeToPktDay(normalizedDate, normalizedCheckIn, systemTimezone))) ||
+            if (!appCheckOut && isPresent && attendanceFields.checkOut == null && normalizedCheckIn && (
+              (scanMode !== 'EXIT' && sentCheckInAgain) ||
               near(existingAttendance.checkOut, anchorCheckOutToRow(normalizedDate, existingAttendance.checkIn, normalizedCheckIn, systemTimezone)) ||
               near(existingAttendance.checkOut, normalizedCheckIn)
             )) {
               return {
                 success: true,
-                message: `Attendance already marked for ${employee.name} ${employee.surname}`,
+                repeated: true,
+                message: 'Already marked a moment ago',
                 data: existingAttendance,
               };
             }
@@ -448,7 +455,7 @@ const attendanceModel = prisma.$extends({
               // Record the actual punch time the client sent (the kiosk posts the tap time as
               // `checkIn`); fall back to server-now only when none was supplied. Using the real tap
               // time keeps the check-out accurate even if the mark is synced/processed a bit later.
-              const tapTime = normalizedCheckIn ?? new Date();
+              const tapTime = appCheckOut ? new Date() : normalizedCheckIn ?? new Date();
               const storedCheckIn = existingAttendance.checkIn
                 ? (existingAttendance.checkIn instanceof Date ? existingAttendance.checkIn : new Date(existingAttendance.checkIn))
                 : null;

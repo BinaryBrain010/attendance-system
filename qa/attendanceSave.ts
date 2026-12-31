@@ -101,7 +101,7 @@ async function main() {
       for (const s of steps) await send(body(id, s.t, s.o));
       const before = show((await rows(id))[0]);
       const last = steps[steps.length - 1], r = await send(body(id, last.t, last.o)), all = await rows(id), after = show(all[0]);
-      check(`second try of ${label} changes nothing`, r.status === 201 && all.length === 1 && JSON.stringify(after) === JSON.stringify(before) && want(after), `${r.status}, ${after?.status}, in ${after?.checkIn ? "yes" : "no"}, out ${after?.checkOut ? "yes" : "no"}`);
+      check(`second try of ${label} changes nothing and says so`, r.status === 201 && r.json?.message === "Already marked a moment ago" && r.json?.data?.repeated === true && all.length === 1 && JSON.stringify(after) === JSON.stringify(before) && want(after), `${r.status}, ${after?.status}, in ${after?.checkIn ? "yes" : "no"}, out ${after?.checkOut ? "yes" : "no"}`);
     };
     await again("a check-in", [{ t: at("09:20") }], isIn);
     await again("a late check-in", [{ t: at("10:20") }], (r) => r.status === "LATE" && !r.checkOut);
@@ -110,6 +110,22 @@ async function main() {
     await again("a half day check-out", [{ t: at("09:20") }, { t: at("10:25") }], (r) => r.status === "HALF_DAY");
     await again("an exit scan", [{ t: at("09:20") }, { t: at("18:40"), o: { mode: "EXIT" } }], (r) => r.status === "PRESENT" && !!r.checkOut);
     await again("an exit scan with no entry", [{ t: at("18:35"), o: { mode: "EXIT" } }], (r) => r.status === "MISSING_CHECKIN");
+    // ---- "Check out" in the phone apps: the stored check-in is sent back, without a checkOut field ----
+    const now = Date.now(), pkt = new Date(now + 5 * 3600e3).toISOString().slice(0, 10), inAt = new Date(now - 5 * 3600e3 + 123).toISOString();
+    const app = async (label: string, make: (id: string, row: any) => any) => {
+      const id = await person(null);
+      await send(body(id, inAt));
+      const row = (await rows(id))[0], out = make(id, row), r = await send(out);
+      const after = (await rows(id))[0], late = Math.abs(new Date(after.checkOut || 0).getTime() - Date.now());
+      check(`${label}: checked out at the time of the tap`, r.status === 201 && !r.json?.data?.repeated && late < 15000 && String(after.checkIn) === String(row.checkIn), `${r.status}, in ${after.checkIn?.toISOString()}, out ${after.checkOut?.toISOString()}`);
+      await send(out);
+      check(`${label}: tapping again changes nothing`, String((await rows(id))[0].checkOut) === String(after.checkOut));
+    };
+    if (new Date(now + 5 * 3600e3).getUTCHours() >= 6) { // the check-in above must be on the same day
+      await app("new app", (id, row) => ({ employeeId: id, date: pkt, status: "PRESENT", checkIn: row.checkIn }));
+      await app("new app, late", (id, row) => ({ employeeId: id, date: pkt, status: "LATE", checkIn: row.checkIn }));
+      await app("old app", (id, row) => ({ employeeId: id, date: inAt, status: "PRESENT", checkIn: inAt, location: "Gate" }));
+    }
     const real = await person();
     await send(body(real, at("09:20"))); await send(body(real, at("09:22")));
     check("a scan two minutes later is still a check-out", !!(await rows(real))[0].checkOut);

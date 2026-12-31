@@ -216,10 +216,11 @@ class AttendanceController extends BaseController<AttendanceService> {
       updatedByUserId: userId
     } as any, userId);
     await this.handleRequest(operation, res, { 
-      successMessage: "Attendance marked successfully!", 
+      successMessage: (result: any) => (result?.repeated ? result.message : "Attendance marked successfully!"),
       statusCode: 201,
       logActivity: {
         action: (result: any) => {
+          if (result?.repeated) return "READ";
           // Determine actual action from result message
           const message = result?.message || "";
           if (message.includes("Check-out marked")) {
