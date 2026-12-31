@@ -31,6 +31,8 @@ class CrmReportRoutes {
     this.router.post("/reviewColours", this.controller.reviewColours.bind(this.controller));
     this.router.post("/customersExport", this.controller.customersExport.bind(this.controller));
     this.router.post("/margin", this.controller.margin.bind(this.controller));
+    this.router.post("/agentReport", this.controller.agentReport.bind(this.controller));
+    this.router.post("/agentReportExport", this.controller.agentReportExport.bind(this.controller));
     this.router.post("/export", this.controller.export.bind(this.controller));
   }
 
