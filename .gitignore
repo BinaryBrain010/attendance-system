@@ -53,6 +53,9 @@ logs/
 
 # prod role-grants export (may contain prod config) — never commit
 qa/_roleGrants*.json
+
+# client data imports (PII) — never commit
+data/
 qa/.notif-last.txt
 qa/.hrpolicy-last.txt
 qa/.amsreports-last.txt
@@ -63,3 +66,4 @@ qa/.leavesync-last.txt
 qa/.facecapture-last.txt
 qa/.attapprove-last.txt
 qa/.crmcompany-last.txt
+qa/.agentreport-last.txt

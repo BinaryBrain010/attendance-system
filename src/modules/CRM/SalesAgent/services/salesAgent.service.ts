@@ -75,9 +75,10 @@ class SalesAgentService {
   }
 
   /** Paginated activity feed for one agent (Activity tab). Lead names resolved (no raw ids). */
-  async activity(id: string, page = 1, pageSize = 20) {
+  async activity(id: string, page = 1, pageSize = 20, range: { from?: string; to?: string } = {}) {
     const skip = (Math.max(1, page) - 1) * pageSize;
-    const where = { agentId: id, isDeleted: null };
+    const where: any = { agentId: id, isDeleted: null };
+    if (range.from || range.to) { where.occurredAt = {}; if (range.from) where.occurredAt.gte = new Date(range.from); if (range.to) where.occurredAt.lte = new Date(range.to); }
     const [rows, totalSize] = await Promise.all([
       prisma.leadActivity.findMany({ where, orderBy: { occurredAt: "desc" }, skip, take: Math.min(pageSize, 100), select: { id: true, type: true, outcome: true, notes: true, occurredAt: true, nextFollowUpAt: true, leadId: true } }),
       prisma.leadActivity.count({ where }),
