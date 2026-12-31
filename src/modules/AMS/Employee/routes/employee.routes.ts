@@ -362,6 +362,7 @@ class EmployeeRoutes {
     this.router.post('/referredToSearch', this.controller.referredToSearch.bind(this.controller));
     this.router.post('/overview', this.controller.getOverview.bind(this.controller));
     this.router.get('/photo', this.controller.getPhoto.bind(this.controller));
+    this.router.get('/photoVersions', this.controller.getPhotoVersions.bind(this.controller));
     
     /**
      * @swagger

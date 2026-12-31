@@ -209,6 +209,7 @@ const OVERRIDE: Record<string, { feature: string; kind: string; access: string; 
   // feature-gated, and a low-priv user has no surface that shows other faces, so token would only enable
   // bulk-harvesting ids for no UI benefit. LazyPhoto degrades to initials on 403.
   "GET /employee/photo": { feature: "employee.read.*", kind: "read", access: "self", note: "own photo (query.id) else employee.read.*" },
+  "GET /employee/photoVersions": { feature: "employee.read.*", kind: "read", access: "feature", note: "which photos changed, for employees the caller may see" },
 };
 
 // ---- CRM mounts -> feature roots (first path segment) ----

@@ -361,16 +361,25 @@ class EmployeeController extends BaseController<EmployeeService> {
     const id = String(req.query.id || "");
     const size = req.query.size === "thumb" ? "thumb" : "full";
     if (!id) return res.status(400).json({ success: false, message: "id is required", statusCode: 400 });
+    const held = /"p-([0-9]+)"/.exec(String(req.headers["if-none-match"] || ""))?.[1];
     let photo;
     try {
-      photo = await this.service.getPhoto(id, size as "thumb" | "full", (req as any).userId);
+      photo = await this.service.getPhoto(id, size as "thumb" | "full", (req as any).userId, held);
     } catch (e: any) {
       return res.status(e?.statusCode === 403 ? 403 : 500).json({ success: false, message: e?.message || "Error", statusCode: e?.statusCode || 500 });
     }
     if (!photo) return res.status(404).json({ success: false, message: "No photo", statusCode: 404 });
-    res.setHeader("Content-Type", photo.contentType);
-    res.setHeader("Cache-Control", "private, max-age=86400");
+    // The browser keeps the photo but asks each time whether it changed; 304 means it did not.
+    res.setHeader("ETag", `"p-${photo.version}"`);
+    res.setHeader("Cache-Control", "private, no-cache");
+    if (!photo.buffer) return res.status(304).end();
+    res.setHeader("Content-Type", photo.contentType!);
     return res.end(photo.buffer);
+  }
+
+  async getPhotoVersions(req: Request, res: Response) {
+    const operation = () => this.service.getPhotoVersions((req as any).userId);
+    await this.handleRequest(operation, res, { successMessage: "Photo versions retrieved successfully!" });
   }
 
   async getOverview(req: Request, res: Response) {
