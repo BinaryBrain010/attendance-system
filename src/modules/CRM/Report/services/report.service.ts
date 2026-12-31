@@ -4,6 +4,7 @@ import { requireCompany } from "../../shared/company";
 import { OPEN_STAGES, weightedValue, probabilityFor } from "../../shared/computed";
 import { normalizePhone } from "../../shared/phone";
 import { computeCustomerStatus, type CustomerStatus } from "../../shared/customerStatus";
+import { ForbiddenError, ValidationError } from "../../../../core/errors/app.error";
 
 /** Common filter -> where fragment (outlet / city / agent / channel / date range). Company is applied
  *  by scope.where (resolved), never taken from the body. */
@@ -18,6 +19,8 @@ function baseWhere(f: any = {}, dateField = "createdAt"): Record<string, any> {
 }
 const day = 86400000;
 const startOfDay = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const endOfDay = (d = new Date()) => { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; };
+const AGENT_REPORT_STAGES = ["NEW", "CONTACTED", "QUALIFIED", "QUOTATION", "NEGOTIATION", "WON", "LOST", "ON_HOLD"];
 const daysBetween = (a: Date, b: Date) => Math.floor((startOfDay(b).getTime() - startOfDay(a).getTime()) / day);
 const FUNNEL_ORDER = ["NEW", "CONTACTED", "QUALIFIED", "QUOTATION", "NEGOTIATION", "WON"];
 
@@ -383,6 +386,71 @@ class ReportService {
     }
     const margin = revenue - cost;
     return { scope, orders: orders.length, revenue, cost, margin, marginPct: revenue ? Math.round((margin / revenue) * 100) : 0, costedLines, pendingLines, pendingRevenue, note: pendingLines ? `${pendingLines} line(s) excluded — cost pending` : undefined };
+  }
+
+  /**
+   * 12. Per-agent report for the agent detail page. Scope-enforced: the requested agent must be in the
+   * caller's scope (own / team / all), else 403 — so an agent sees only their own page, a manager only
+   * their team, admin all. Honours the period (from/to on dateReceived), stage and channel filters.
+   * Returns the KPI cards + the report section (leads by stage, won, conversion, avg deal size,
+   * follow-ups done vs overdue, monthly won trend).
+   */
+  async agentReport(userId: string, f: any = {}) {
+    const agentId = String(f.agentId || "").trim();
+    if (!agentId) throw new ValidationError("agentId is required");
+    const scope = await resolveScope(userId, "lead");
+    if (scope.mode !== "ALL" && !scope.teamAgentIds.includes(agentId)) throw new ForbiddenError("This agent is outside your scope");
+    const agent: any = await prisma.salesAgent.findFirst({
+      where: { id: agentId, company: scope.company as any, isDeleted: null },
+      include: { employee: { select: { name: true, surname: true } } },
+    });
+    if (!agent) throw new ForbiddenError("Agent is outside the selected company");
+
+    const where: any = { ...baseWhere(f, "dateReceived"), ...scope.where, agentId };
+    if (f.stage) where.stage = f.stage;
+    const leads = await prisma.lead.findMany({ where });
+
+    const now = new Date(), t0 = startOfDay(now).getTime(), t1 = endOfDay(now).getTime();
+    const byStage: Record<string, { stage: string; count: number; value: number }> = {};
+    for (const s of AGENT_REPORT_STAGES) byStage[s] = { stage: s, count: 0, value: 0 };
+    const monthly: Record<string, { month: string; count: number; value: number }> = {};
+    let won = 0, wonValue = 0, openLeads = 0, pipelineValue = 0, dueToday = 0, overdue = 0;
+    for (const l of leads) {
+      const b = (byStage[l.stage] ||= { stage: l.stage, count: 0, value: 0 });
+      b.count++; b.value += l.estimatedValue || 0;
+      if (l.stage === "WON") {
+        won++; wonValue += l.estimatedValue || 0;
+        const m = l.dateReceived ? new Date(l.dateReceived).toISOString().slice(0, 7) : "(none)";
+        const mm = (monthly[m] ||= { month: m, count: 0, value: 0 }); mm.count++; mm.value += l.estimatedValue || 0;
+      }
+      if (OPEN_STAGES.includes(l.stage)) {
+        openLeads++; pipelineValue += l.estimatedValue || 0;
+        if (l.nextFollowUpAt) { const t = new Date(l.nextFollowUpAt).getTime(); if (t < t0) overdue++; else if (t <= t1) dueToday++; }
+      }
+    }
+    const leadsTotal = leads.length;
+    const target = agent.monthlyTarget ?? null;
+
+    // Follow-ups done = contact activities logged by this agent in the period.
+    const actWhere: any = { agentId, isDeleted: null, type: { in: ["CALL", "WHATSAPP", "VISIT", "EMAIL"] } };
+    if (f.from || f.to) { actWhere.occurredAt = {}; if (f.from) actWhere.occurredAt.gte = new Date(f.from); if (f.to) actWhere.occurredAt.lte = new Date(f.to); }
+    const followUpsDone = await prisma.leadActivity.count({ where: actWhere });
+
+    return {
+      scope: scope.mode,
+      agent: { agentCode: agent.agentCode, name: agent.employee ? `${agent.employee.name} ${agent.employee.surname || ""}`.trim() : agent.agentCode, target },
+      period: { from: f.from || null, to: f.to || null },
+      filters: { stage: f.stage || null, channel: f.channel || null },
+      cards: {
+        leads: leadsTotal, won, wonValue, openLeads, pipelineValue,
+        conversionPct: leadsTotal ? Math.round((won / leadsTotal) * 100) : 0,
+        avgDealSize: won ? Math.round(wonValue / won) : 0,
+        dueToday, overdue, followUpsDone,
+        achievedPct: target && target > 0 ? Math.round((wonValue / target) * 100) : null,
+      },
+      leadsByStage: AGENT_REPORT_STAGES.map((s) => byStage[s]),
+      monthlyWon: Object.values(monthly).sort((a, b) => a.month.localeCompare(b.month)),
+    };
   }
 }
 

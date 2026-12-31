@@ -99,6 +99,9 @@ const OVERRIDE: Record<string, { feature: string; kind: string; access: string; 
 
   // Multi-company CRM: the switcher lists only the caller's OWN allowed companies -> any CRM user.
   "GET /crmCompany/allowed": { feature: "-", kind: "read", access: "token" },
+  // Per-agent report (agent detail page) — scope-enforced in the service (own/team/all).
+  "POST /crmReport/agentReport": { feature: "crm.report.read.*", kind: "read", access: "feature" },
+  "POST /crmReport/agentReportExport": { feature: "crm.report.export.*", kind: "export", access: "feature" },
   // HR Policy: single manage leaf gates every route (there is no hr.policy.read.* leaf).
   "GET /hrPolicy/settings": { feature: "hr.policy.manage.*", kind: "read", access: "feature" },
   "POST /hrPolicy/settings": { feature: "hr.policy.manage.*", kind: "update", access: "feature" },

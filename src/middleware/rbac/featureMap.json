@@ -752,6 +752,16 @@
     "feature": "crm.report.read.*",
     "kind": "read"
   },
+  "POST /crmReport/agentReport": {
+    "access": "feature",
+    "feature": "crm.report.read.*",
+    "kind": "read"
+  },
+  "POST /crmReport/agentReportExport": {
+    "access": "feature",
+    "feature": "crm.report.export.*",
+    "kind": "export"
+  },
   "POST /crmReport/customer360": {
     "access": "feature",
     "feature": "crm.lead.read.own.*",

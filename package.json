@@ -53,6 +53,7 @@
     "qa:facecapture": "ts-node qa/faceCapture.ts",
     "qa:attendanceapproval": "ts-node qa/attendanceApproval.ts",
     "qa:crmcompany": "ts-node qa/crmCompany.ts",
+    "qa:agentreport": "ts-node qa/agentReport.ts",
     "qa:fixes": "ts-node -T qa/reportDatesPassword.ts",
     "qa:loginaudit": "ts-node diagnoseEmployeeLogins.ts",
     "qa:bulkreset": "ts-node qa/bulkReset.ts",
