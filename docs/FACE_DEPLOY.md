@@ -66,7 +66,7 @@ In `~/server`:
 4. Check:
    - `https://solarmax.com.pk/gatepass/` answers, and you can sign in.
    - `pm2 logs server --lines 50` has no new errors.
-   - A face photo address under `/uploads//face-captures/` answers 404.
+   - A face photo address under `/uploads//face-captures/` answers 403.
 
 **Rollback:** `git checkout <commit from step 0>`, `npx tsc -p .`, `pm2 restart server`. The tables can stay. This also brings the photo path problem back.
 

@@ -221,7 +221,7 @@ class App {
     
     // Face capture photos are personal data: never served statically, only through /faceCapture.
     this.app.use('/uploads', (req: Request, res: Response, next: NextFunction) => {
-      if (isFaceFile(req.path)) return res.status(404).json({ success: false, message: "Not found", statusCode: 404 });
+      if (isFaceFile(req.path)) return res.status(403).json({ success: false, message: "Not allowed", statusCode: 403 });
       next();
     });
     this.app.use('/uploads', express.static(UPLOADS_DIR));
