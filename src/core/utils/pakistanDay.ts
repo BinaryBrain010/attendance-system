@@ -13,6 +13,14 @@ import { formatInTimeZone } from "date-fns-tz";
 
 const PAKISTAN_TIMEZONE = "Asia/Karachi"; // UTC+5, no DST
 
+/**
+ * The Pakistan calendar day of `date`, as UTC midnight: the value for a `@db.Date` column. Such a column
+ * keeps only the UTC date, so local midnight (19:00 UTC the day before) would be stored one day early.
+ */
+export function pakistanCalendarDay(date: Date | string = new Date()): Date {
+  return new Date(`${formatInTimeZone(new Date(date), PAKISTAN_TIMEZONE, "yyyy-MM-dd")}T00:00:00.000Z`);
+}
+
 /** The UTC instant at 00:00:00.000 of `date`'s Pakistan calendar day. */
 export function getStartOfDayPakistan(date: Date = new Date()): Date {
   const year = parseInt(formatInTimeZone(date, PAKISTAN_TIMEZONE, "yyyy"));

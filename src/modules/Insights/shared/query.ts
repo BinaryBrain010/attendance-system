@@ -4,6 +4,7 @@
  * results are capped (default 50) so a runaway group-by can never return unbounded rows.
  */
 import prisma from "../../../core/models/base.model";
+import { pakistanCalendarDay } from "../../../core/utils/pakistanDay";
 
 export const GROUP_CAP = 50;
 
@@ -37,6 +38,11 @@ export function parseWindow(f: Filters = {}): Window {
     case "thisYear": return { from: new Date(now.getFullYear(), 0, 1), to };
     default: return {};
   }
+}
+
+/** A window for a date-only (`@db.Date`) column such as DailyReport.date: whole Pakistan days. */
+export function calendarWindow(w: Window): Window {
+  return { from: w.from && pakistanCalendarDay(w.from), to: w.to && pakistanCalendarDay(w.to) };
 }
 
 /** The previous window of equal length (for KPI trend vs previous period). */

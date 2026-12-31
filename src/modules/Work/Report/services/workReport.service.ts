@@ -1,6 +1,7 @@
 import prisma from "../../../../core/models/base.model";
 import { resolveWorkScope } from "../../shared/workScope";
 import { expectedReporters } from "../../shared/workHelpers";
+import { pakistanCalendarDay } from "../../../../core/utils/pakistanDay";
 
 const empName = (e: any) => (e ? `${e.name} ${e.surname || ""}`.trim() : "Unassigned");
 
@@ -77,17 +78,16 @@ class WorkReportService {
     const scope = await resolveWorkScope(userId, "report");
     const to = f.to ? new Date(f.to) : new Date();
     const from = f.from ? new Date(f.from) : new Date(to.getTime() - 6 * 86400000);
-    const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-    const end = new Date(to.getFullYear(), to.getMonth(), to.getDate());
+    const start = pakistanCalendarDay(from);
+    const end = pakistanCalendarDay(to);
     const rows: any[] = [];
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
       const day = new Date(d);
       const exp = await expectedReporters({ mode: scope.mode, ledTeamIds: scope.ledTeamIds, employeeId: scope.employeeId }, day);
       const k = day.toISOString().slice(0, 10);
       if (exp.nonWorkingDay) { rows.push({ date: k, nonWorking: true, reason: exp.reason, expected: 0, submitted: 0, missing: 0, compliancePct: 100 }); continue; }
       const empIds = exp.employees.map((e) => e.id);
-      const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-      const submittedIds = new Set(empIds.length ? (await prisma.dailyReport.findMany({ where: { isDeleted: null, employeeId: { in: empIds }, date: dayStart }, select: { employeeId: true } })).map((r) => r.employeeId) : []);
+      const submittedIds = new Set(empIds.length ? (await prisma.dailyReport.findMany({ where: { isDeleted: null, employeeId: { in: empIds }, date: day }, select: { employeeId: true } })).map((r) => r.employeeId) : []);
       const expected = exp.employees.filter((e) => !e.onLeave).length; // on-leave not expected to submit
       const submitted = exp.employees.filter((e) => submittedIds.has(e.id)).length;
       rows.push({ date: k, expected, submitted, onLeave: exp.employees.filter((e) => e.onLeave).length, missing: Math.max(0, expected - submitted), compliancePct: expected ? Math.round((submitted / expected) * 100) : 100 });
@@ -100,7 +100,7 @@ class WorkReportService {
     const scope = await resolveWorkScope(userId, "report");
     const to = f.to ? new Date(f.to) : new Date();
     const from = f.from ? new Date(f.from) : new Date(to.getTime() - 29 * 86400000);
-    const reports = await prisma.dailyReport.findMany({ where: { AND: [{ isDeleted: null, date: { gte: from, lte: to } }, scope.reportWhere] }, include: { employee: { select: { name: true, surname: true } } } });
+    const reports = await prisma.dailyReport.findMany({ where: { AND: [{ isDeleted: null, date: { gte: pakistanCalendarDay(from), lte: pakistanCalendarDay(to) } }, scope.reportWhere] }, include: { employee: { select: { name: true, surname: true } } } });
     const byPerson = new Map<string, number>();
     let total = 0;
     for (const r of reports) { const p = empName(r.employee); const h = r.hours || 0; byPerson.set(p, (byPerson.get(p) || 0) + h); total += h; }

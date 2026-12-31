@@ -93,7 +93,7 @@ const OVERRIDE: Record<string, { feature: string; kind: string; access: string; 
   // explicit face.tools.* (Admin + HR). The key stays server-side.
   "GET /faceTools/health": { feature: "face.tools.*", kind: "read", access: "feature", note: "face service health" },
   "GET /faceTools/employees": { feature: "face.tools.*", kind: "read", access: "feature", note: "enrolled gallery list" },
-  "DELETE /faceTools/employees/:id": { feature: "face.tools.*", kind: "delete", access: "feature", note: "remove from gallery" },
+  "POST /faceTools/employees/delete": { feature: "face.tools.*", kind: "delete", access: "feature", note: "remove from gallery" },
   "POST /faceTools/recognize": { feature: "face.tools.*", kind: "read", access: "feature", note: "recognise one uploaded frame" },
   "POST /faceTools/enroll": { feature: "face.tools.*", kind: "update", access: "feature", note: "enrol by uploaded images" },
 

@@ -1152,7 +1152,7 @@
     "feature": "face.tools.*",
     "kind": "read"
   },
-  "DELETE /faceTools/employees/:id": {
+  "POST /faceTools/employees/delete": {
     "access": "feature",
     "feature": "face.tools.*",
     "kind": "delete"

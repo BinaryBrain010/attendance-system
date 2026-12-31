@@ -51,6 +51,20 @@ export function captureDir(employeeId: string, captureId: string): string {
   return path.join(FACE_ROOT, safeId(employeeId), safeId(captureId));
 }
 
+/**
+ * True when a /uploads URL path ends up inside the face folder, however it is spelled (double or
+ * encoded slashes, dots, other letter case, links). Decided on the real file, not on the text.
+ */
+export function isFaceFile(urlPath: string): boolean {
+  try {
+    const full = path.join(path.dirname(FACE_ROOT), decodeURIComponent(urlPath));
+    const rel = path.relative(fs.realpathSync.native(FACE_ROOT), fs.realpathSync.native(full));
+    return !rel.startsWith("..") && !path.isAbsolute(rel);
+  } catch {
+    return false; // no such file: nothing to protect, static answers 404
+  }
+}
+
 /** Ids come from the database, but never let one walk out of the face folder. */
 export function safeId(id: string): string {
   if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) throw new Error("Bad id");

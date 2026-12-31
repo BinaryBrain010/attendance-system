@@ -39,7 +39,8 @@ class FaceToolsRoutes {
     const c = this.controller;
     this.router.get("/health", c.health.bind(c));
     this.router.get("/employees", c.employees.bind(c));
-    this.router.delete("/employees/:id", c.deleteEmployee.bind(c));
+    // Fixed path, id in the body: the permission map matches exact paths only.
+    this.router.post("/employees/delete", c.deleteEmployee.bind(c));
     this.router.post("/recognize", receiveOne, c.recognize.bind(c));
     this.router.post("/enroll", receiveMany, c.enroll.bind(c));
   }

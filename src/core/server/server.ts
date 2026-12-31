@@ -91,6 +91,7 @@ import CrmPartnerRoutes from "../../modules/CRM/Partner/routes/partner.routes";
 import PartnerRoutes from "../../modules/CRM/Partner/routes/partnerApi.routes";
 import WebhookRetrySchedulerHelper from "../../modules/CRM/Partner/helper/webhookRetry.helper";
 import FaceCaptureSchedulerHelper from "../../modules/AMS/FaceCapture/helper/faceCaptureSchedule.helper";
+import { isFaceFile } from "../../modules/AMS/FaceCapture/helper/faceCaptureFiles";
 import StorageRoutes from "../../modules/Admin/Storage/routes/storage.routes";
 import WorkSchedulerHelper from "../../modules/Work/helper/workSchedule.helper";
 import { ensureSystemUser } from "../audit/systemUser";
@@ -219,7 +220,10 @@ class App {
     });
     
     // Face capture photos are personal data: never served statically, only through /faceCapture.
-    this.app.use('/uploads/face-captures', (_req: Request, res: Response) => { res.status(404).json({ success: false, message: "Not found", statusCode: 404 }); });
+    this.app.use('/uploads', (req: Request, res: Response, next: NextFunction) => {
+      if (isFaceFile(req.path)) return res.status(403).json({ success: false, message: "Not allowed", statusCode: 403 });
+      next();
+    });
     this.app.use('/uploads', express.static(UPLOADS_DIR));
   }
 
