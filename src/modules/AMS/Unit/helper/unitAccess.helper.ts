@@ -47,19 +47,19 @@ export async function getAccessibleUnitIds(
   }
 }
 
+/** Ids only: getEmployeesByUnitId also reads every member's photo, tens of MB for a large unit. */
+async function memberIds(unitIds: string[]): Promise<string[]> {
+  const rows = await prisma.unitEmployee.findMany({ where: { unitId: { in: unitIds }, isDeleted: null }, select: { employeeId: true } });
+  return rows.map((r) => r.employeeId);
+}
+
 /**
  * A4: employee ids that belong to the given units (members via UnitEmployee + attendance managers).
  * Used to scope the employee/attendance lists by the caller's token unitIds. Empty input → [].
  */
 export async function getEmployeeIdsInUnits(unitIds: string[]): Promise<string[]> {
   if (!unitIds || unitIds.length === 0) return [];
-  const ids = new Set<string>();
-  for (const unitId of unitIds) {
-    try {
-      const members = await (unitEmployeeModel as any).unitEmployee.getEmployeesByUnitId(unitId);
-      members.forEach((ue: any) => { if (ue.employeeId) ids.add(ue.employeeId); });
-    } catch { /* ignore a bad unit id */ }
-  }
+  const ids = new Set<string>(await memberIds(unitIds));
   // Attendance managers of these units count as "in scope" too.
   const managedUnits = await prisma.unit.findMany({
     where: { id: { in: unitIds }, isDeleted: null, attendanceManagerId: { not: null } },
@@ -118,12 +118,7 @@ export async function getAccessibleEmployeeIds(
       return [ownEmployeeId];
     }
 
-    const ids = new Set<string>([ownEmployeeId]);
-    for (const unitId of allUnitIds) {
-      const employeesInUnit = await (unitEmployeeModel as any).unitEmployee.getEmployeesByUnitId(unitId);
-      employeesInUnit.forEach((ue: any) => { if (ue.employeeId) ids.add(ue.employeeId); });
-    }
-    return Array.from(ids);
+    return Array.from(new Set<string>([ownEmployeeId, ...(await memberIds(allUnitIds))]));
   } catch (error) {
     console.error("Error getting accessible employee IDs:", error);
     return [];

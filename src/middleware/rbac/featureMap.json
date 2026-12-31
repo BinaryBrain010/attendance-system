@@ -1032,6 +1032,11 @@
     "feature": "employee.read.*",
     "kind": "read"
   },
+  "GET /employee/photoVersions": {
+    "access": "feature",
+    "feature": "employee.read.*",
+    "kind": "read"
+  },
   "GET /employee/presentToday": {
     "access": "feature",
     "feature": "employee.read.*",

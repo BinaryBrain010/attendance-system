@@ -14,6 +14,9 @@ import { anchorTimeToPktDay, anchorCheckOutToRow } from "../helper/attendanceTim
 // Pakistan timezone constant
 const PAKISTAN_TIMEZONE = 'Asia/Karachi';
 
+// Two scans of one person this close together are one scan.
+const SAME_SCAN_MS = 60 * 1000;
+
 // Admin user ID constant
 const ADMIN_USER_ID = "58c55d6a-910c-46f8-a422-4604bea6cd15";
 
@@ -285,8 +288,6 @@ const attendanceModel = prisma.$extends({
       
       // Method to mark attendance
       async markAttendance(attendanceData: Attendance & { createdByUserId?: string; updatedByUserId?: string; createLeaveRequest?: boolean; leaveType?: string; leaveReason?: string }) {
-        // Use database transaction to prevent race conditions
-        return await prisma.$transaction(async (tx: any) => {
           // Extract audit trail fields and leave-related fields. `mode` (ENTRY/EXIT) is a scan-intent
           // hint from the face scanner — it is NOT a column, so pull it out of attendanceFields.
           const { createdByUserId, updatedByUserId, createLeaveRequest, leaveType, leaveReason, mode: rawMode, ...attendanceFields } = attendanceData as any;
@@ -327,8 +328,9 @@ const attendanceModel = prisma.$extends({
           const todayStart = getStartOfDayPakistan(targetDate);
           const todayEnd = getEndOfDayPakistan(targetDate);
         
-          const employee = await tx.employee.findUnique({
+          const employee = await prisma.employee.findUnique({
             where: { id: attendanceFields.employeeId },
+            select: { name: true, surname: true },
           });
         
           if (!employee) {
@@ -347,6 +349,27 @@ const attendanceModel = prisma.$extends({
             ? null
             : parseInSystemTimezone(rawCheckIn, systemTimezone) ?? (rawCheckIn instanceof Date ? rawCheckIn : new Date(rawCheckIn));
           
+          // Everything the save may need is looked up here, so the transaction below only reads the
+          // day's row and writes it, and never waits for a second connection while holding one.
+          const tapForCreate = normalizedCheckIn ?? new Date();
+          const { getShiftEndOnDate, getShiftEndForAbsentCheck, getEffectiveStatusForCheckIn } = await import('../../SystemConfig/helper/attendanceStatus.helper');
+          const orNull = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null); // no shift or settings: save as sent
+          const isPresent = attendanceFields.status === 'PRESENT';
+          const shiftEndOnDay = await orNull(getShiftEndOnDate(prisma, attendanceFields.employeeId, normalizedDate));
+          const shiftEndForTap = scanMode == null && isPresent && attendanceFields.checkOut == null
+            ? await orNull(getShiftEndForAbsentCheck(prisma, attendanceFields.employeeId, normalizedDate, tapForCreate))
+            : null;
+          const statusByTime = isPresent
+            ? await orNull(getEffectiveStatusForCheckIn(prisma, attendanceFields.employeeId, normalizedDate, tapForCreate))
+            : null;
+          const earlyGraceMinutes = config.earlyCheckOutGraceMinutes;
+          const halfDayThresholdHours = config.halfDayThresholdHours;
+          let linkLeaveReason: string | null = null;
+
+          const save = () => prisma.$transaction(async (tx: any) => {
+          // Two saves for one person wait for each other, so the second one sees the first one's row.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${attendanceFields.employeeId}))`;
+
           // Check for existing attendance within the same day (Pakistan timezone)
           const existingAttendance = await tx.attendance.findFirst({
             where: {
@@ -360,6 +383,28 @@ const attendanceModel = prisma.$extends({
           });
         
           if (existingAttendance) {
+            const near = (stored: Date | null, time: Date) => !!stored && Math.abs(new Date(stored).getTime() - time.getTime()) <= SAME_SCAN_MS;
+            const sentCheckInAgain = !!normalizedCheckIn && near(existingAttendance.checkIn, anchorTimeToPktDay(normalizedDate, normalizedCheckIn, systemTimezone));
+            // "Check out" in the phone apps sends the stored check-in back and no checkOut field at all
+            // (a web scan always has one, empty). It means: check out now.
+            const appCheckOut = !!createdByUserId && attendanceFields.checkOut === undefined && scanMode == null && sentCheckInAgain &&
+              (isPresent || attendanceFields.status === 'LATE') && !!existingAttendance.checkIn && !existingAttendance.checkOut;
+
+            // The same scan again (the web sends a save once more when no answer came, or two devices
+            // caught the same person): keep the row as it is. Otherwise the second one is a check-out.
+            if (!appCheckOut && isPresent && attendanceFields.checkOut == null && normalizedCheckIn && (
+              (scanMode !== 'EXIT' && sentCheckInAgain) ||
+              near(existingAttendance.checkOut, anchorCheckOutToRow(normalizedDate, existingAttendance.checkIn, normalizedCheckIn, systemTimezone)) ||
+              near(existingAttendance.checkOut, normalizedCheckIn)
+            )) {
+              return {
+                success: true,
+                repeated: true,
+                message: 'Already marked a moment ago',
+                data: existingAttendance,
+              };
+            }
+
             // Prepare previous update record for audit trail
             const existingAttendanceWithAudit = existingAttendance as any;
             const previousUpdate = {
@@ -410,7 +455,7 @@ const attendanceModel = prisma.$extends({
               // Record the actual punch time the client sent (the kiosk posts the tap time as
               // `checkIn`); fall back to server-now only when none was supplied. Using the real tap
               // time keeps the check-out accurate even if the mark is synced/processed a bit later.
-              const tapTime = normalizedCheckIn ?? new Date();
+              const tapTime = appCheckOut ? new Date() : normalizedCheckIn ?? new Date();
               const storedCheckIn = existingAttendance.checkIn
                 ? (existingAttendance.checkIn instanceof Date ? existingAttendance.checkIn : new Date(existingAttendance.checkIn))
                 : null;
@@ -453,29 +498,19 @@ const attendanceModel = prisma.$extends({
               // half-day-by-lateness; fall back to PRESENT before the hours recompute below.
               if (effectiveStatus === 'MISSING_CHECKIN') effectiveStatus = 'PRESENT';
 
-              try {
-                const { getShiftEndOnDate } = await import('../../SystemConfig/helper/attendanceStatus.helper');
-                const SystemConfigService = (await import('../../SystemConfig/services/systemConfig.service')).default;
-                const shiftEnd = await getShiftEndOnDate(tx, attendanceFields.employeeId, normalizedDate);
-                const earlyGraceMinutes = await SystemConfigService.getEarlyCheckOutGraceMinutes();
-
-                if (shiftEnd && earlyGraceMinutes >= 0) {
-                  const graceThreshold = new Date(shiftEnd.getTime() - earlyGraceMinutes * 60 * 1000);
-                  if (checkOutTime < graceThreshold) {
-                    checkoutComment = checkoutComment
-                      ? `${checkoutComment}; Early check-out`
-                      : 'Early check-out';
-                  }
+              if (shiftEndOnDay && earlyGraceMinutes >= 0) {
+                const graceThreshold = new Date(shiftEndOnDay.getTime() - earlyGraceMinutes * 60 * 1000);
+                if (checkOutTime < graceThreshold) {
+                  checkoutComment = checkoutComment
+                    ? `${checkoutComment}; Early check-out`
+                    : 'Early check-out';
                 }
+              }
 
-                // Half-day vs full day: if hours worked < halfDayThresholdHours, mark as HALF_DAY
-                const halfDayThresholdHours = await SystemConfigService.getHalfDayThresholdHours();
-                const hoursWorked = (checkOutTime.getTime() - checkInTime.getTime()) / (60 * 60 * 1000);
-                if (hoursWorked < halfDayThresholdHours) {
-                  effectiveStatus = 'HALF_DAY';
-                }
-              } catch (e) {
-                // If config/shift lookup fails, leave comment and status as-is
+              // Half-day vs full day: if hours worked < halfDayThresholdHours, mark as HALF_DAY
+              const hoursWorked = (checkOutTime.getTime() - checkInTime.getTime()) / (60 * 60 * 1000);
+              if (hoursWorked < halfDayThresholdHours) {
+                effectiveStatus = 'HALF_DAY';
               }
 
               const updatedAttendance = await tx.attendance.update({
@@ -522,26 +557,7 @@ const attendanceModel = prisma.$extends({
                 } as any,
               });
 
-              // If status changed to ON_LEAVE and createLeaveRequest is true, create a leave request
-              if (attendanceFields.status === 'ON_LEAVE' && createLeaveRequest) {
-                try {
-                  const leaveReqModel = (await import('../../Leaves/models/leaveReq.model')).default;
-                  
-                  const leaveRequestData: any = {
-                    employeeId: attendanceFields.employeeId,
-                    startDate: normalizedDate,
-                    endDate: normalizedDate,
-                    status: 'APPROVED',
-                    reason: leaveReason || 'Leave marked during attendance update',
-                    leaveType: leaveType || 'CASUAL',
-                  };
-
-                  // Idempotent: links to an existing leave for this date instead of duplicating.
-                  await leaveReqModel.leaveRequest.gpEnsureForDate(leaveRequestData);
-                } catch (error) {
-                  console.warn('Leave link skipped during attendance update:', (error as any)?.message || error);
-                }
-              }
+              if (attendanceFields.status === 'ON_LEAVE' && createLeaveRequest) linkLeaveReason = 'Leave marked during attendance update';
 
               return {
                 success: true,
@@ -565,24 +581,11 @@ const attendanceModel = prisma.$extends({
           // Evening/night shifts are unaffected: their shift end is late, so a normal arrival is well
           // before (shiftEnd - 2h) and is still treated as a check-in. If no shift is configured the
           // guard cannot run, so we fall through to the normal check-in path.
-          const tapForCreate = normalizedCheckIn ?? new Date();
           let isExitWithoutCheckIn = scanMode === 'EXIT';
-          if (!isExitWithoutCheckIn && scanMode == null && attendanceFields.status === 'PRESENT' && attendanceFields.checkOut == null) {
-            try {
-              // Use the overnight-aware shift end (relative to the tap): for a night shift (e.g.
-              // 22:00–06:00) this resolves to the NEXT day's 06:00, so a normal 22:00 arrival is well
-              // before (shiftEnd - 2h) and is correctly treated as a check-in, not a missed check-out.
-              const { getShiftEndForAbsentCheck } = await import('../../SystemConfig/helper/attendanceStatus.helper');
-              const shiftEnd = await getShiftEndForAbsentCheck(tx, attendanceFields.employeeId, normalizedDate, tapForCreate);
-              if (shiftEnd) {
-                const guardStart = new Date(shiftEnd.getTime() - 2 * 60 * 60 * 1000);
-                if (tapForCreate.getTime() >= guardStart.getTime()) {
-                  isExitWithoutCheckIn = true;
-                }
-              }
-            } catch (e) {
-              // No shift/config: cannot apply the guard — treat as a normal check-in below.
-            }
+          // Overnight-aware shift end (relative to the tap): for a night shift (e.g. 22:00–06:00) this is
+          // the NEXT day's 06:00, so a normal 22:00 arrival is still a check-in.
+          if (shiftEndForTap && tapForCreate.getTime() >= shiftEndForTap.getTime() - 2 * 60 * 60 * 1000) {
+            isExitWithoutCheckIn = true;
           }
           if (isExitWithoutCheckIn && !shouldClearTimes(attendanceFields.status)) {
             const missComment = attendanceFields.comment ? `${attendanceFields.comment}; Check-in missing` : 'Exit scan — check-in missing';
@@ -596,58 +599,16 @@ const attendanceModel = prisma.$extends({
               createdBy: createdByUserId || null,
               previousUpdates: [],
             } as any;
-            try {
-              const created = await tx.attendance.create({ data: missData });
-              return {
-                success: true,
-                message: `Check-out recorded (check-in missing) for ${employee.name} ${employee.surname}!`,
-                data: created,
-              };
-            } catch (e: any) {
-              if (e?.code !== 'P2002') throw e;
-              // Lost the day-guard race (e.g. the absent-cron created a row this instant). Attach the
-              // check-out to the winning row if it has none.
-              const winner = await tx.attendance.findFirst({
-                where: { employeeId: attendanceFields.employeeId, date: { gte: todayStart, lt: todayEnd }, isDeleted: null },
-              });
-              if (!winner) throw e;
-              if (!winner.checkOut) {
-                const upd = await tx.attendance.update({
-                  where: { id: winner.id },
-                  data: {
-                    checkOut: tapForCreate,
-                    status: winner.checkIn ? winner.status : 'MISSING_CHECKIN',
-                    comment: missComment,
-                    updatedBy: updatedByUserId || null,
-                    updatedAt: new Date(),
-                  } as any,
-                });
-                return {
-                  success: true,
-                  message: `Check-out recorded (check-in missing) for ${employee.name} ${employee.surname}!`,
-                  data: upd,
-                };
-              }
-              return { success: true, message: `Attendance already marked for ${employee.name} ${employee.surname}`, data: winner };
-            }
+            const created = await tx.attendance.create({ data: missData });
+            return {
+              success: true,
+              message: `Check-out recorded (check-in missing) for ${employee.name} ${employee.surname}!`,
+              data: created,
+            };
           }
 
           // If no existing attendance, resolve PRESENT vs LATE using shift + system config
-          let effectiveStatus = attendanceFields.status;
-          if (effectiveStatus === 'PRESENT' && !shouldClearTimes(effectiveStatus)) {
-            const checkInForCompare = normalizedCheckIn ?? new Date();
-            try {
-              const { getEffectiveStatusForCheckIn } = await import('../../SystemConfig/helper/attendanceStatus.helper');
-              effectiveStatus = await getEffectiveStatusForCheckIn(
-                tx,
-                attendanceFields.employeeId,
-                normalizedDate,
-                checkInForCompare
-              );
-            } catch (e) {
-              // If helper fails (e.g. no shift/config), keep PRESENT
-            }
-          }
+          const effectiveStatus = statusByTime ?? attendanceFields.status;
 
           // If no existing attendance, proceed to create with normalized date
           const clearTimesOnCreate = shouldClearTimes(effectiveStatus);
@@ -669,68 +630,41 @@ const attendanceModel = prisma.$extends({
             createdBy: createdByUserId || null,
             previousUpdates: [],
           } as any;
-          let newAttendance;
-          try {
-            newAttendance = await tx.attendance.create({ data: createData });
-          } catch (e: any) {
-            // Lost a race to a concurrent writer (e.g. the absent-cron) for this employee+day: the
-            // findFirst above saw nothing, both tried to create, and the unique day guard rejected the
-            // loser. Re-fetch the row that won and reconcile — if ours is a real presence (has a
-            // check-in) and theirs is an auto ABSENT/leave/holiday, upgrade it instead of duplicating.
-            if (e?.code !== 'P2002') throw e;
-            const winner = await tx.attendance.findFirst({
-              where: { employeeId: attendanceFields.employeeId, date: { gte: todayStart, lt: todayEnd }, isDeleted: null },
-            });
-            if (!winner) throw e;
-            if (createData.checkIn && ['ABSENT', 'ON_LEAVE', 'HOLIDAYS'].includes(winner.status)) {
-              newAttendance = await tx.attendance.update({
-                where: { id: winner.id },
-                data: {
-                  status: effectiveStatus,
-                  checkIn: createData.checkIn,
-                  checkOut: createData.checkOut ?? null,
-                  comment: createData.comment,
-                  location: createData.location ?? winner.location,
-                  updatedBy: updatedByUserId || null,
-                  updatedAt: new Date(),
-                } as any,
-              });
-            } else {
-              newAttendance = winner;
-            }
-          }
+          const newAttendance = await tx.attendance.create({ data: createData });
+          if (attendanceFields.status === 'ON_LEAVE' && createLeaveRequest) linkLeaveReason = 'Leave marked during attendance';
 
-          // If status is ON_LEAVE and createLeaveRequest is true, create a leave request
-          if (attendanceFields.status === 'ON_LEAVE' && createLeaveRequest) {
-            try {
-              // Import leave request model dynamically to avoid circular dependency
-              const leaveReqModel = (await import('../../Leaves/models/leaveReq.model')).default;
-              
-              // Create leave request for the same date
-              const leaveRequestData: any = {
-                employeeId: attendanceFields.employeeId,
-                startDate: normalizedDate,
-                endDate: normalizedDate,
-                status: 'APPROVED', // Auto-approve when marked during attendance
-                reason: leaveReason || 'Leave marked during attendance',
-                leaveType: leaveType || 'CASUAL',
-              };
-
-              // Create the leave request (this will automatically link to leave allocation if configured)
-              // Idempotent: links to an existing leave for this date instead of duplicating.
-              await leaveReqModel.leaveRequest.gpEnsureForDate(leaveRequestData);
-            } catch (error) {
-              console.warn('Leave link skipped during attendance marking:', (error as any)?.message || error);
-              // Don't fail the attendance marking if leave request creation fails
-            }
-          }
-        
           return {
             success: true,
             message: `Attendance marked successfully for ${employee.name} ${employee.surname}!`,
             data: newAttendance,
           };
-        });
+          });
+
+          // The absent job writes without the lock above. If it created the day's row in between, the
+          // one-row-per-day rule stops ours; save again and it is treated as an existing row.
+          const result = await save().catch((e: any) => {
+            if (e?.code !== 'P2002') throw e;
+            return save();
+          });
+
+          // After the save, never part of it: a leave that cannot be linked does not fail the attendance.
+          if (linkLeaveReason) {
+            try {
+              const leaveReqModel = (await import('../../Leaves/models/leaveReq.model')).default;
+              // Idempotent: links to an existing leave for this date instead of duplicating.
+              await leaveReqModel.leaveRequest.gpEnsureForDate({
+                employeeId: attendanceFields.employeeId,
+                startDate: normalizedDate,
+                endDate: normalizedDate,
+                status: 'APPROVED',
+                reason: leaveReason || linkLeaveReason,
+                leaveType: leaveType || 'CASUAL',
+              } as any);
+            } catch (error) {
+              console.warn('Leave link skipped during attendance marking:', (error as any)?.message || error);
+            }
+          }
+          return result;
       },
 
       // Bulk mark leave for selected employees

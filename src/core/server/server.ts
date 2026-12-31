@@ -169,6 +169,7 @@ class App {
           callback(new Error('Not allowed by CORS'));
         },
         credentials: true,
+        maxAge: 7200, // browsers ask permission again after 2 hours instead of before nearly every call
         methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'X-Company-Id', 'X-API-Key']
       });

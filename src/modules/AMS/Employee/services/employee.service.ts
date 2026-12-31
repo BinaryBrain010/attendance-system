@@ -205,17 +205,60 @@ return await employeeModel.employee.gpFindEmployeeByUserId(userId);
     return { ...data, image, ...(imageThumb ? { imageThumb } : {}) };
   }
 
-  /** 5g: serve an employee photo (thumb or full) as decoded bytes for the /employee/photo endpoint. */
-  async getPhoto(id: string, size: "thumb" | "full", userId?: string): Promise<{ buffer: Buffer; contentType: string } | null> {
+  /**
+   * 5g: an employee photo (thumb or full) as decoded bytes, with a version that changes whenever the
+   * employee's record does (xmin: Postgres's own row version, so no writer can forget to change it).
+   * If the caller already holds that version only the version is returned, without reading the photo.
+   */
+  async getPhoto(id: string, size: "thumb" | "full", userId?: string, held?: string): Promise<{ version: string; buffer?: Buffer; contentType?: string } | null> {
     if (userId && !(await canAccessEmployee(userId, id))) throw new AppError(403, "This employee is outside your units");
-    const emp = await prisma.employee.findUnique({ where: { id }, select: { image: true, imageThumb: true } });
-    if (!emp) return null;
-    const dataUrl = size === "thumb" ? (emp.imageThumb || emp.image) : (emp.image || emp.imageThumb);
+    const [row]: { v: string; thumb: boolean }[] = await prisma.$queryRaw`SELECT xmin::text AS v, ("imageThumb" IS NOT NULL) AS thumb FROM "Employee" WHERE id = ${id}`;
+    if (!row) return null;
+    if (held && held === row.v) return { version: row.v };
+    let version = row.v, dataUrl: string | null | undefined;
+    if (size === "thumb" && !row.thumb) {
+      const made = await this.makeMissingThumb(id, row.v);
+      dataUrl = made?.thumb;
+      version = made?.version ?? row.v;
+    }
+    if (!dataUrl) {
+      const emp = await prisma.employee.findUnique({ where: { id }, select: size === "thumb" && row.thumb ? { imageThumb: true } : { image: true, imageThumb: true } }) as { image?: string | null; imageThumb?: string | null } | null;
+      dataUrl = size === "thumb" ? (emp?.imageThumb || emp?.image) : (emp?.image || emp?.imageThumb);
+    }
     if (!dataUrl) return null;
     const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,/.exec(dataUrl);
     const contentType = m ? m[1] : "image/jpeg";
     const base64 = dataUrl.includes(",") ? dataUrl.slice(dataUrl.indexOf(",") + 1) : dataUrl;
-    try { return { buffer: Buffer.from(base64, "base64"), contentType }; } catch { return null; }
+    try { return { version, buffer: Buffer.from(base64, "base64"), contentType }; } catch { return null; }
+  }
+
+  // Photos from before thumbnails existed get one the first time it is asked for, one at a time.
+  private thumbs = new Map<string, Promise<{ thumb: string; version: string } | null>>();
+  private thumbQueue: Promise<unknown> = Promise.resolve();
+  private makeMissingThumb(id: string, version: string): Promise<{ thumb: string; version: string } | null> {
+    let job = this.thumbs.get(id);
+    if (!job) {
+      job = this.thumbQueue.then(async () => {
+        const emp = await prisma.employee.findUnique({ where: { id }, select: { image: true } });
+        const thumb = await makeThumbnailDataUrl(emp?.image);
+        if (!thumb) return null;
+        // Only if the record is still the one that was read, so a new photo never gets an old thumbnail.
+        const saved: { v: string }[] = await prisma.$queryRaw`UPDATE "Employee" SET "imageThumb" = ${thumb} WHERE id = ${id} AND xmin::text = ${version} RETURNING xmin::text AS v`;
+        return { thumb, version: saved[0]?.v ?? version };
+      }).catch(() => null).finally(() => this.thumbs.delete(id));
+      this.thumbs.set(id, job);
+      this.thumbQueue = job;
+    }
+    return job;
+  }
+
+  /** The photo version of every employee the caller may see, so a page fetches only what changed. */
+  async getPhotoVersions(userId?: string): Promise<Record<string, string>> {
+    const ids = await getAccessibleEmployeeIds(userId, "employee");
+    const rows: { id: string; v: string }[] = ids === null
+      ? await prisma.$queryRaw`SELECT id, xmin::text AS v FROM "Employee" WHERE "isDeleted" IS NULL AND (image IS NOT NULL OR "imageThumb" IS NOT NULL)`
+      : await prisma.$queryRaw`SELECT id, xmin::text AS v FROM "Employee" WHERE id = ANY(${ids}) AND "isDeleted" IS NULL AND (image IS NOT NULL OR "imageThumb" IS NOT NULL)`;
+    return Object.fromEntries(rows.map((r) => [r.id, r.v]));
   }
 
   async deleteEmployee(employeeId: string): Promise<void> {
