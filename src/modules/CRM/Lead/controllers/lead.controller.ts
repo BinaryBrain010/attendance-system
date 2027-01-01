@@ -97,9 +97,9 @@ class LeadController extends BaseController<LeadService> {
   async transition(req: Request, res: Response) {
     // Part B: a stage change always carries its activity; the combined operation lives in
     // LeadService.logActivity (quick actions, board drag, stage chips all post here).
-    const { id, to, reason, type, outcome, notes, nextFollowUpAt, quotationId } = req.body;
+    const { id, to, reason, type, outcome, notes, nextFollowUpAt, quotationId, estimatedValue } = req.body;
     await this.handleRequest(
-      () => this.service.logActivity((req as any).userId, { leadId: id, toStage: to, reason: reason ?? null, type, outcome, notes, nextFollowUpAt, quotationId }),
+      () => this.service.logActivity((req as any).userId, { leadId: id, toStage: to, reason: reason ?? null, type, outcome, notes, nextFollowUpAt, quotationId, estimatedValue }),
       res,
       {
         successMessage: "Lead stage changed successfully!",

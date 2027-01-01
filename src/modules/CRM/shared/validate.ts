@@ -95,6 +95,7 @@ export const schemas = {
       id: idStr, to: LeadStage, reason: longStr.optional(),
       type: ActivityType, outcome: shortStr(500).min(1),
       notes: longStr.optional(), nextFollowUpAt: dt.optional(), quotationId: idStr.optional(), mentions: mentions.optional(),
+      estimatedValue: money.optional(), // deal value supplied when moving to WON (server requires value>0 or a linked quote/order)
     }),
   },
 
@@ -106,6 +107,7 @@ export const schemas = {
       // dialog; markLost + reason = confirmed "not interested" -> LOST; quotationId links a quotation.
       toStage: LeadStage.optional(), reason: longStr.optional(), quotationId: idStr.optional(), markLost: bool.optional(),
       mentions: mentions.optional(),
+      estimatedValue: money.optional(), // deal value supplied when the activity moves the lead to WON
     }),
     update: z.object({ id: idStr, type: ActivityType.optional(), outcome: shortStr(500).optional(), nextFollowUpAt: dt.optional(), notes: longStr.optional() }),
     byLead: z.object({ leadId: idStr }),

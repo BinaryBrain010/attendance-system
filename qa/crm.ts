@@ -485,7 +485,9 @@ async function main() {
   check("create the quotation LATER (fromLead at QUALIFIED) -> 2xx", (await mkQuote(tAdmin, smLead)).status < 300);
   check("QUALIFIED->QUOTATION again -> 200", (await trans(tAdmin, smLead, "QUOTATION")).status === 200);
   check("QUOTATION->NEGOTIATION (forward) -> 200", (await trans(tAdmin, smLead, "NEGOTIATION")).status === 200);
-  check("transition NEGOTIATION->WON 200", (await trans(tAdmin, smLead, "WON")).status === 200);
+  // WON now requires a deal value (value>0 or a linked quote/order total) — supply it in the dialog.
+  check("transition NEGOTIATION->WON without value -> 400", (await trans(tAdmin, smLead, "WON")).status === 400);
+  check("transition NEGOTIATION->WON with value 200", (await trans(tAdmin, smLead, "WON", undefined, { estimatedValue: 50000 })).status === 200);
   check("transition from terminal WON->LOST 409", (await trans(tAdmin, smLead, "LOST", "x")).status === 409);
   const lostLead = await newLead(tAdmin, AG001.id);
   check("LOST without reason -> 400", (await trans(tAdmin, lostLead, "LOST")).status === 400);

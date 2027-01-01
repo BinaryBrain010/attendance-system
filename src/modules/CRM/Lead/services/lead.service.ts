@@ -479,8 +479,33 @@ class LeadService {
     return updated;
   }
 
-  /** Server-enforced stage change. Reason required for LOST / ON_HOLD. */
-  async transition(userId: string, id: string, to: string, reason: string | null) {
+  /** Coerce an incoming estimated value to a positive integer (PKR), or null when absent/invalid. */
+  private toPositiveValue(v: any): number | null {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+
+  /**
+   * A lead may only enter WON with a real deal value behind it: either its own estimatedValue > 0,
+   * or a non-deleted linked quotation/order whose total > 0. This stops "won" leads that carry no
+   * money, which silently skew every won-value / conversion / average-deal report. `candidateValue`
+   * is the value being set in this same operation (if any), checked before the stored one.
+   */
+  private async assertWonValue(leadId: string, candidateValue: number | null | undefined) {
+    if ((candidateValue ?? 0) > 0) return;
+    const [order, quote] = await Promise.all([
+      prisma.salesOrder.findFirst({ where: { leadId, isDeleted: null, total: { gt: 0 } }, select: { id: true } }),
+      prisma.quotation.findFirst({ where: { leadId, isDeleted: null, total: { gt: 0 } }, select: { id: true } }),
+    ]);
+    if (!order && !quote) {
+      throw new ValidationError(
+        "A won lead needs a deal value greater than 0, or a linked quotation or order with a total. Set the estimated value (or create a quotation/order) before marking it won.",
+      );
+    }
+  }
+
+  /** Server-enforced stage change. Reason required for LOST / ON_HOLD; a deal value required for WON. */
+  async transition(userId: string, id: string, to: string, reason: string | null, estimatedValue?: any) {
     const scope = await resolveScope(userId, "lead");
     const lead = await prisma.lead.findUnique({ where: { id } });
     if (!lead || lead.isDeleted) throw new NotFoundError("Lead");
@@ -490,6 +515,11 @@ class LeadService {
     if (to === "LOST") { data.lostReason = reason; data.stageReason = reason; }
     else if (to === "ON_HOLD") { data.stageReason = reason; }
     if (["CONTACTED", "QUALIFIED", "QUOTATION", "NEGOTIATION"].includes(to)) data.lastContactAt = new Date();
+    if (to === "WON") {
+      const v = this.toPositiveValue(estimatedValue);
+      await this.assertWonValue(lead.id, v ?? lead.estimatedValue);
+      if (v) data.estimatedValue = v;
+    }
     const updated = await prisma.lead.update({ where: { id }, data });
     return { ...withComputed(updated), from: lead.stage, to };
   }
@@ -509,7 +539,7 @@ class LeadService {
    * them as ONE entry. Returns { from, to } so the controller can log + the client can refresh.
    */
   async logActivity(userId: string, input: any) {
-    const { leadId, type, outcome, notes, nextFollowUpAt, toStage, reason, quotationId, markLost, mentions } = input || {};
+    const { leadId, type, outcome, notes, nextFollowUpAt, toStage, reason, quotationId, markLost, mentions, estimatedValue } = input || {};
     const scope = await resolveScope(userId, "lead");
     const lead = await prisma.lead.findUnique({ where: { id: leadId } });
     if (!lead || lead.isDeleted) throw new NotFoundError("Lead");
@@ -559,6 +589,12 @@ class LeadService {
       if (!q) throw new ValidationError("That quotation does not belong to this lead.");
     }
 
+    // A lead can only reach WON with a real deal value (its own estimatedValue, a value supplied in
+    // this dialog, or a linked quotation/order total). Checked BEFORE we write the activity, so a
+    // rejected win never leaves an orphan activity row behind.
+    const wonValue = target === "WON" ? this.toPositiveValue(estimatedValue) : null;
+    if (target === "WON") await this.assertWonValue(lead.id, wonValue ?? lead.estimatedValue);
+
     const occurredAt = new Date();
     const nf = nextFollowUpAt ? new Date(nextFollowUpAt) : null;
     const act = await prisma.leadActivity.create({
@@ -572,6 +608,7 @@ class LeadService {
       data.stage = target; data.updatedBy = userId; data.updatedAt = new Date();
       if (target === "LOST") { data.lostReason = reason; data.stageReason = reason; }
       else if (target === "ON_HOLD") { data.stageReason = reason; }
+      if (target === "WON" && wonValue) data.estimatedValue = wonValue;
       movedTo = target;
     }
     await prisma.lead.update({ where: { id: lead.id }, data });

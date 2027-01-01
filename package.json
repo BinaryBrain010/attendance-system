@@ -54,6 +54,7 @@
     "qa:attendanceapproval": "ts-node qa/attendanceApproval.ts",
     "qa:crmcompany": "ts-node qa/crmCompany.ts",
     "qa:agentreport": "ts-node qa/agentReport.ts",
+    "qa:wonvalue": "ts-node qa/wonValue.ts",
     "qa:attendancesave": "ts-node -T qa/attendanceSave.ts",
     "qa:attendanceload": "ts-node -T qa/attendanceLoad.ts",
     "qa:employeephotos": "ts-node -T qa/employeePhotos.ts",
