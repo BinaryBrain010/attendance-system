@@ -46,6 +46,7 @@ import SalesOrderRoutes from "../src/modules/CRM/SalesOrder/routes/salesOrder.ro
 import SalesReturnRoutes from "../src/modules/CRM/Return/routes/salesReturn.routes";
 import CrmReportRoutes from "../src/modules/CRM/Report/routes/report.routes";
 import CrmCompanyRoutes from "../src/modules/CRM/Company/routes/crmCompany.routes";
+import CrmPartnerRoutes from "../src/modules/CRM/Partner/routes/partner.routes";
 import TeamRoutes from "../src/modules/Work/Team/routes/team.routes";
 import TaskRoutes from "../src/modules/Work/Task/routes/task.routes";
 import DailyReportRoutes from "../src/modules/Work/DailyReport/routes/dailyReport.routes";
@@ -68,10 +69,17 @@ const authed: any[] = [
   ActivityLogRoutes, VisitorRoutes,
   CrmCategoryRoutes, CrmBrandRoutes, CrmProductRoutes, CrmPriceListRoutes, CrmBundleRoutes,
   SalesAgentRoutes, LeadRoutes, LeadActivityRoutes, LeadReviewRoutes, QuotationRoutes, SalesOrderRoutes, SalesReturnRoutes, CrmReportRoutes, CrmCompanyRoutes,
+  CrmPartnerRoutes,
   TeamRoutes, TaskRoutes, DailyReportRoutes, NotificationRoutes, WorkReportRoutes,
   AuditLogRoutes, StorageRoutes,
   InsightsRoutes,
 ];
+// NOTE: server.ts's openRoutes also mount PartnerRoutes (src/modules/CRM/Partner/routes/partnerApi.routes),
+// the PUBLIC /partner/v1 API. It is deliberately NOT walked here: it is API-key-authed (X-API-Key ->
+// partner/company) and mounted WITHOUT requirePermission, so it is not RBAC-gated and has no featureMap
+// entry. Adding it would inject unmapped /partner/v1/* rows into featureMap.json for routes the middleware
+// never guards. The admin management surface (CrmPartnerRoutes, /crmPartner, RBAC crm.partner.manage.*) is
+// the part that must be in the map, and it is included in `authed` above.
 const open: any[] = [AuthRoutes, WebhookRoutes, FaceCapturePublicRoutes];
 
 export { authed, open };

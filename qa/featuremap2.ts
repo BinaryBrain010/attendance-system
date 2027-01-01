@@ -136,6 +136,10 @@ const OVERRIDE: Record<string, { feature: string; kind: string; access: string; 
   "POST /shift/timetable/upsert": { feature: "shift.update.*", kind: "update", access: "feature" },
   "POST /shift/timetable/delete": { feature: "shift.update.*", kind: "update", access: "feature" },
   "POST /attendance/face-attendance": { feature: "attendance.markAttendance.*", kind: "create", access: "feature", note: "marks attendance via face recognition" },
+  // Scanner POSTS a face-match attempt (FAILED/LOW_CONFIDENCE) while marking — a WRITE, gated with the
+  // marking feature. The name heuristic misreads "faceMatchLog" as a read. (The HR-page read is the
+  // separate POST /attendance/faceMatchLog/list, correctly mapped to attendance.read.* by name.)
+  "POST /attendance/faceMatchLog": { feature: "attendance.markAttendance.*", kind: "create", access: "feature", note: "scanner logs a face-match attempt during marking" },
   // Audit log (Run 11). The admin list + export require audit.read.* (admin only). The per-record
   // History tab and actor-name resolution are token-access: any logged-in user passes the route
   // gate and the service enforces that the caller can read the specific record.
@@ -212,7 +216,6 @@ const OVERRIDE: Record<string, { feature: string; kind: string; access: string; 
   // feature-gated, and a low-priv user has no surface that shows other faces, so token would only enable
   // bulk-harvesting ids for no UI benefit. LazyPhoto degrades to initials on 403.
   "GET /employee/photo": { feature: "employee.read.*", kind: "read", access: "self", note: "own photo (query.id) else employee.read.*" },
-  "GET /employee/photoVersions": { feature: "employee.read.*", kind: "read", access: "feature", note: "which photos changed, for employees the caller may see" },
 };
 
 // ---- CRM mounts -> feature roots (first path segment) ----
@@ -228,6 +231,8 @@ const CRM_OVERRIDE: Record<string, { feature: string; kind: string; access: stri
   "POST /crmProduct/image": { feature: "crm.catalogue.create.*", kind: "create", access: "feature" },
   "POST /crmProduct/import": { feature: "crm.catalogue.import.*", kind: "import", access: "feature", note: "Shopify CSV import (dry-run default)" },
   "POST /crmProduct/sales": { feature: "crm.catalogue.read.*", kind: "read", access: "feature", note: "per-product sales stats (cost/margin stripped unless crm.catalogue.cost.*)" },
+  // Set stock level — a WRITE. The name heuristic misreads "stock" as a read.
+  "PUT /crmProduct/stock": { feature: "crm.catalogue.update.*", kind: "update", access: "feature", note: "set product stock level" },
   "POST /crmPriceList/withCost": { feature: "crm.catalogue.cost.*", kind: "read", access: "feature", note: "cost/margin visibility" },
   "POST /crmPriceList/bulkPrice": { feature: "crm.catalogue.cost.*", kind: "update", access: "feature", note: "bulk price/cost from Excel (cost-gated)" },
   "POST /crmReport/margin": { feature: "crm.report.read.*", kind: "read", access: "feature", note: "cost enforced in controller via crm.catalogue.cost.*" },
@@ -259,6 +264,28 @@ const CRM_OVERRIDE: Record<string, { feature: string; kind: string; access: stri
   "POST /salesReturn/fromOrder": { feature: "crm.return.create.*", kind: "create", access: "feature", note: "Order -> Return" },
 };
 const CRM_SCOPED = new Set(["crm.lead", "crm.quotation", "crm.order", "crm.return"]);
+
+// ---- CRM Partner (admin partner management, mount /crmPartner) ----
+// Every /crmPartner/* route is gated on the single manage leaf; there is no read/create/update/delete
+// split. Kinds are FIXED per route because the name heuristic (kindFromName) misreads rotateSecret,
+// key/revoke, key/rotate and resend as "read". The public /partner/v1 API is NOT walked (API-key auth,
+// no requirePermission) — see qa/routerList.ts.
+const PARTNER_FEATURE = "crm.partner.manage.*";
+const PARTNER_KIND: Record<string, string> = {
+  "GET /crmPartner/get": "read",
+  "POST /crmPartner/getById": "read",
+  "POST /crmPartner/create": "create",
+  "PUT /crmPartner/update": "update",
+  "POST /crmPartner/delete": "delete",
+  "POST /crmPartner/rotateSecret": "update",
+  "POST /crmPartner/revealSecret": "read",
+  "POST /crmPartner/key/create": "create",
+  "POST /crmPartner/key/revoke": "update",
+  "POST /crmPartner/key/rotate": "update",
+  "POST /crmPartner/deliveries": "read",
+  "POST /crmPartner/resend": "update",
+  "POST /crmPartner/requestLogs": "read",
+};
 
 // ---- Work module mounts -> feature roots ----
 const WORK_ROOT: Record<string, string> = {
@@ -316,6 +343,11 @@ function resolveFeature(method: string, p: string): { feature: string; kind: str
     }
     const suffix = k === "import" ? "create" : k;
     return { feature: `${crmRoot}.${suffix}.*`, kind: k, access: "feature" };
+  }
+
+  // ---- CRM Partner ----
+  if (seg[1] === "crmPartner") {
+    return { feature: PARTNER_FEATURE, kind: PARTNER_KIND[key] || kindFromName(p), access: "feature" };
   }
 
   // ---- Work ----

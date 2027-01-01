@@ -1,6 +1,6 @@
 # Phase 3 mapping v2 (from runtime Express routers)
 
-602 routes walked from the live routers. Real DB users counted: 181.
+629 routes walked from the live routers. Real DB users counted: 181.
 
 **Access kinds:** open (no auth) · token (any logged-in user) · self (caller's own employee, else the read feature) · feature (requires the listed feature) · dynamic (feature depends on request body, e.g. parentType) · god (god only) · unmapped (DENY under RBAC_ENFORCE=on).
 
@@ -66,6 +66,8 @@ Proposed features not yet registered: 0 (all mapped features exist in the DB). D
 | POST | /attendance/excel | export | feature | `attendance.export.*` | yes | 0 |  |
 | POST | /attendance/export | export | feature | `attendance.export.*` | yes | 0 |  |
 | POST | /attendance/face-attendance | create | feature | `attendance.markAttendance.*` | yes | 0 | marks attendance via face recognition |
+| POST | /attendance/faceMatchLog | create | feature | `attendance.markAttendance.*` | yes | 0 | scanner logs a face-match attempt during marking |
+| POST | /attendance/faceMatchLog/list | read | feature | `attendance.read.*` | yes | 0 |  |
 | GET | /attendance/get | read | feature | `attendance.read.*` | yes | 0 |  |
 | POST | /attendance/get | read | feature | `attendance.read.*` | yes | 0 |  |
 | POST | /attendance/getById | read | feature | `attendance.read.*` | yes | 0 |  |
@@ -138,6 +140,19 @@ Proposed features not yet registered: 0 (all mapped features exist in the DB). D
 | GET | /crmCategory/total | read | feature | `crm.catalogue.read.*` | yes | 0 |  |
 | PUT | /crmCategory/update | update | feature | `crm.catalogue.update.*` | yes | 0 |  |
 | GET | /crmCompany/allowed | read | token | `-` | - | - |  |
+| POST | /crmPartner/create | create | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/delete | delete | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/deliveries | read | feature | `crm.partner.manage.*` | yes | 0 |  |
+| GET | /crmPartner/get | read | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/getById | read | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/key/create | create | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/key/revoke | update | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/key/rotate | update | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/requestLogs | read | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/resend | update | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/revealSecret | read | feature | `crm.partner.manage.*` | yes | 0 |  |
+| POST | /crmPartner/rotateSecret | update | feature | `crm.partner.manage.*` | yes | 0 |  |
+| PUT | /crmPartner/update | update | feature | `crm.partner.manage.*` | yes | 0 |  |
 | POST | /crmPriceList/bulkPrice | update | feature | `crm.catalogue.cost.*` | yes | 0 | bulk price/cost from Excel (cost-gated) |
 | POST | /crmPriceList/byProduct | read | feature | `crm.catalogue.read.*` | yes | 0 |  |
 | POST | /crmPriceList/create | create | feature | `crm.catalogue.create.*` | yes | 0 |  |
@@ -156,10 +171,13 @@ Proposed features not yet registered: 0 (all mapped features exist in the DB). D
 | POST | /crmProduct/restore | restore | feature | `crm.catalogue.restore.*` | yes | 0 |  |
 | POST | /crmProduct/sales | read | feature | `crm.catalogue.read.*` | yes | 0 | per-product sales stats (cost/margin stripped unless crm.catalogue.cost.*) |
 | POST | /crmProduct/search | read | feature | `crm.catalogue.read.*` | yes | 0 |  |
+| PUT | /crmProduct/stock | update | feature | `crm.catalogue.update.*` | yes | 0 | set product stock level |
 | GET | /crmProduct/total | read | feature | `crm.catalogue.read.*` | yes | 0 |  |
 | PUT | /crmProduct/update | update | feature | `crm.catalogue.update.*` | yes | 0 |  |
 | POST | /crmProduct/variant | create | feature | `crm.catalogue.create.*` | yes | 0 |  |
 | POST | /crmReport/agentPerformance | read | feature | `crm.report.read.*` | yes | 0 |  |
+| POST | /crmReport/agentReport | read | feature | `crm.report.read.*` | yes | 0 |  |
+| POST | /crmReport/agentReportExport | export | feature | `crm.report.export.*` | yes | 0 |  |
 | POST | /crmReport/customer360 | read | feature | `crm.lead.read.own.*` | yes | 0 | customer 360 profile; gated on lead read |
 | POST | /crmReport/customers | read | feature | `crm.lead.read.own.*` | yes | 0 | customer directory; gated on lead read |
 | POST | /crmReport/customersExport | export | feature | `crm.report.export.*` | yes | 0 | customer directory CSV/Excel export (10k cap) |
@@ -214,6 +232,7 @@ Proposed features not yet registered: 0 (all mapped features exist in the DB). D
 | POST | /employee/myFiles | read | token | `-` | - | - | Part 2: caller's own documents (self; employeeId derived from the user) |
 | POST | /employee/overview | read | feature | `employee.read.*` | yes | 0 |  |
 | GET | /employee/photo | read | self | `employee.read.*` | - | 0 | own photo (query.id) else employee.read.* |
+| GET | /employee/photoVersions | read | feature | `employee.read.*` | yes | 0 |  |
 | GET | /employee/presentToday | read | feature | `employee.read.*` | yes | 0 | employees currently present |
 | POST | /employee/referredToSearch | read | feature | `employee.read.*` | yes | 0 |  |
 | POST | /employee/restore | restore | feature | `employee.restore.*` | yes | 0 |  |
@@ -237,6 +256,11 @@ Proposed features not yet registered: 0 (all mapped features exist in the DB). D
 | GET | /faceCapture/zip | read | feature | `faceCapture.download.*` | yes | 0 |  |
 | GET | /faceCapturePublic/info/:token | public | public | `-` | - | - | capture link token checked by the service |
 | POST | /faceCapturePublic/upload/:token | public | public | `-` | - | - | capture link token checked by the service |
+| GET | /faceTools/employees | read | feature | `face.tools.*` | yes | 0 | enrolled gallery list |
+| POST | /faceTools/employees/delete | delete | feature | `face.tools.*` | yes | 0 | remove from gallery |
+| POST | /faceTools/enroll | update | feature | `face.tools.*` | yes | 0 | enrol by uploaded images |
+| GET | /faceTools/health | read | feature | `face.tools.*` | yes | 0 | face service health |
+| POST | /faceTools/recognize | read | feature | `face.tools.*` | yes | 0 | recognise one uploaded frame |
 | POST | /featurePermission/allowedFeatures | read | dynamic | `(dynamic) {parentType}.read.*` | - | - | parentType in body: user/role/group.read.* |
 | POST | /featurePermission/create | update | dynamic | `(dynamic) {parentType}.update.*` | - | - | parentType in body: user/role/group.update.* |
 | POST | /featurePermission/delete | update | dynamic | `(dynamic) {parentType}.update.*` | - | - | parentType in body: user/role/group.update.* |
@@ -543,10 +567,13 @@ Proposed features not yet registered: 0 (all mapped features exist in the DB). D
 | POST | /unitEmployee/getUnitsByEmployeeId | read | self | `unit.read.*` | - | 0 | own units (body.employeeId) else unit.read.* |
 | POST | /unitEmployee/removeEmployeeFromUnit | update | feature | `unit.update.*` | yes | 0 |  |
 | POST | /unitEmployee/removeEmployeesFromUnit | update | feature | `unit.update.*` | yes | 0 |  |
+| POST | /user/bulkResetPassword | update | feature | `user.password.bulkReset.*` | yes | 0 | reset up to 200 users' passwords (explicit grant) |
+| POST | /user/bulkResolve | read | feature | `user.password.bulkReset.*` | yes | 0 | bulk-reset preview (filter options + matching users) |
 | POST | /user/changePassword | self | self | `(own account)` | - | - | caller's own employee -> allow; otherwise needs this feature (match on body.employeeId) |
 | POST | /user/changeUserPassword | update | feature | `user.update.*` | yes | 0 |  |
 | POST | /user/checkPassword | self | self | `(own account)` | - | - | caller's own employee -> allow; otherwise needs this feature (match on body.employeeId) |
 | POST | /user/create | create | feature | `user.create.*` | yes | 0 |  |
+| POST | /user/createEmployeeLogin | create | feature | `user.create.*` | yes | 0 |  |
 | POST | /user/delete | delete | feature | `user.delete.*` | yes | 0 |  |
 | GET | /user/get | read | feature | `user.read.*` | yes | 0 |  |
 | POST | /user/get | read | feature | `user.read.*` | yes | 0 |  |

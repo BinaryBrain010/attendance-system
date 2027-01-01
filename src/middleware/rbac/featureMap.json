@@ -624,19 +624,71 @@
     "feature": "-",
     "kind": "read"
   },
-  "GET /crmPartner/get": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "read" },
-  "POST /crmPartner/getById": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "read" },
-  "POST /crmPartner/create": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "create" },
-  "PUT /crmPartner/update": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "update" },
-  "POST /crmPartner/delete": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "delete" },
-  "POST /crmPartner/rotateSecret": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "update" },
-  "POST /crmPartner/revealSecret": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "read" },
-  "POST /crmPartner/key/create": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "create" },
-  "POST /crmPartner/key/revoke": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "update" },
-  "POST /crmPartner/key/rotate": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "update" },
-  "POST /crmPartner/deliveries": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "read" },
-  "POST /crmPartner/resend": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "update" },
-  "POST /crmPartner/requestLogs": { "access": "feature", "feature": "crm.partner.manage.*", "kind": "read" },
+  "POST /crmPartner/create": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "create"
+  },
+  "POST /crmPartner/delete": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "delete"
+  },
+  "POST /crmPartner/deliveries": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "read"
+  },
+  "GET /crmPartner/get": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "read"
+  },
+  "POST /crmPartner/getById": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "read"
+  },
+  "POST /crmPartner/key/create": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "create"
+  },
+  "POST /crmPartner/key/revoke": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "update"
+  },
+  "POST /crmPartner/key/rotate": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "update"
+  },
+  "POST /crmPartner/requestLogs": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "read"
+  },
+  "POST /crmPartner/resend": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "update"
+  },
+  "POST /crmPartner/revealSecret": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "read"
+  },
+  "POST /crmPartner/rotateSecret": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "update"
+  },
+  "PUT /crmPartner/update": {
+    "access": "feature",
+    "feature": "crm.partner.manage.*",
+    "kind": "update"
+  },
   "POST /crmPriceList/bulkPrice": {
     "access": "feature",
     "feature": "crm.catalogue.cost.*",
@@ -727,17 +779,17 @@
     "feature": "crm.catalogue.read.*",
     "kind": "read"
   },
+  "PUT /crmProduct/stock": {
+    "access": "feature",
+    "feature": "crm.catalogue.update.*",
+    "kind": "update"
+  },
   "GET /crmProduct/total": {
     "access": "feature",
     "feature": "crm.catalogue.read.*",
     "kind": "read"
   },
   "PUT /crmProduct/update": {
-    "access": "feature",
-    "feature": "crm.catalogue.update.*",
-    "kind": "update"
-  },
-  "PUT /crmProduct/stock": {
     "access": "feature",
     "feature": "crm.catalogue.update.*",
     "kind": "update"
